@@ -1,12 +1,18 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  BookmarkCheck,
   BookOpen,
+  Check,
   Download,
   Loader2,
+  Pencil,
   Play,
+  Plus,
   RotateCcw,
   Sparkles,
+  Trash2,
+  Undo2,
 } from 'lucide-react';
 import {
   DISCOURSE_PRESETS,
@@ -15,14 +21,34 @@ import {
 } from './data/promptDataset';
 import type {
   DiscourseShabdabodhaResult,
+  DiscourseTransition,
   ModelCapabilities,
+  NotationStyle,
+  SentenceShabdabodha,
+  StagedCorpusRecord,
 } from './types/shabdabodha';
 import { BracketTreeViewer } from './components/BracketTreeViewer';
 import { DiscourseFlowDiagram } from './components/DiscourseFlowDiagram';
+import { SentenceCard } from './components/SentenceCard';
+import { ReferenceCorpusBrowser } from './components/ReferenceCorpusBrowser';
+import { GitHubIcon, GitHubSaveModal } from './components/GitHubSaveModal';
 
-type ActiveSection = 'analyzer' | 'dataset' | 'examples' | 'methodology';
+type ActiveSection = 'analyzer' | 'corpus' | 'dataset' | 'methodology';
 type PreferredView = 'auto' | 'Nyaya' | 'Vyakarana';
 type ModelMode = 'auto' | 'tuned' | 'base';
+
+const STAGED_STORAGE_KEY = 'shabdabodha_staged_corpus_v1';
+
+function loadInitialStagedRecords(): StagedCorpusRecord[] {
+  try {
+    const raw = window.localStorage.getItem(STAGED_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as StagedCorpusRecord[]) : [];
+  } catch {
+    return [];
+  }
+}
 
 export function App() {
   const [activeSection, setActiveSection] = useState<ActiveSection>('analyzer');
@@ -35,12 +61,34 @@ export function App() {
   );
   const [preferredView, setPreferredView] = useState<PreferredView>('auto');
   const [modelMode, setModelMode] = useState<ModelMode>('auto');
+  const [notationStyle, setNotationStyle] = useState<NotationStyle>('uoh');
   const [capabilities, setCapabilities] = useState<ModelCapabilities | null>(null);
 
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<DiscourseShabdabodhaResult | null>(null);
+  const [originalResult, setOriginalResult] =
+    useState<DiscourseShabdabodhaResult | null>(null);
   const [showRawOutput, setShowRawOutput] = useState(false);
+
+  // Correction & GitHub save state
+  const [globalEditMode, setGlobalEditMode] = useState(false);
+  const [editDiscourseSection, setEditDiscourseSection] = useState(false);
+  const [annotatorName, setAnnotatorName] = useState('Tapas Khanra');
+  const [correctionNotes, setCorrectionNotes] = useState('');
+  const [stagedRecords, setStagedRecords] = useState<StagedCorpusRecord[]>(
+    loadInitialStagedRecords
+  );
+  const [stageFeedback, setStageFeedback] = useState<string | null>(null);
+  const [isGitHubModalOpen, setIsGitHubModalOpen] = useState(false);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(STAGED_STORAGE_KEY, JSON.stringify(stagedRecords));
+    } catch {
+      // Ignore storage quota issues
+    }
+  }, [stagedRecords]);
 
   useEffect(() => {
     let mounted = true;
@@ -66,6 +114,26 @@ export function App() {
       .filter(Boolean).length;
   }, [sanskritInput]);
 
+  const markEdited = (
+    updated: DiscourseShabdabodhaResult
+  ): DiscourseShabdabodhaResult => ({
+    ...updated,
+    correction: {
+      isEdited: true,
+      correctedBy: annotatorName.trim() || 'Tapas Khanra',
+      correctedAt: new Date().toISOString(),
+      correctionNotes: correctionNotes.trim() || undefined,
+    },
+  });
+
+  const updateResult = (updater: (prev: DiscourseShabdabodhaResult) => DiscourseShabdabodhaResult) => {
+    setResult((prev) => {
+      if (!prev) return prev;
+      return markEdited(updater(prev));
+    });
+    setStageFeedback(null);
+  };
+
   const handleAnalyze = async () => {
     if (!sanskritInput.trim()) {
       setError('Enter two or more Sanskrit sentences to generate discourse Śābdabodha.');
@@ -76,6 +144,9 @@ export function App() {
     setIsLoading(true);
     setError(null);
     setShowRawOutput(false);
+    setGlobalEditMode(false);
+    setEditDiscourseSection(false);
+    setStageFeedback(null);
 
     try {
       const response = await fetch('/api/shabdabodha/generate', {
@@ -87,6 +158,7 @@ export function App() {
           fewShotExample,
           preferredView,
           modelMode,
+          notationStyle,
         }),
       });
 
@@ -97,7 +169,18 @@ export function App() {
         );
       }
 
-      setResult(payload as DiscourseShabdabodhaResult);
+      const generated: DiscourseShabdabodhaResult = {
+        ...(payload as DiscourseShabdabodhaResult),
+        id: `rec-${Date.now()}`,
+        correction: {
+          isEdited: false,
+          correctedBy: annotatorName.trim() || 'Tapas Khanra',
+        },
+      };
+
+      setResult(generated);
+      setOriginalResult(structuredClone(generated));
+      setCorrectionNotes('');
     } catch (err: unknown) {
       setError(
         err instanceof Error
@@ -109,42 +192,108 @@ export function App() {
     }
   };
 
+  const handleResetCorrections = () => {
+    if (!originalResult) return;
+    setResult(structuredClone(originalResult));
+    setCorrectionNotes('');
+    setGlobalEditMode(false);
+    setEditDiscourseSection(false);
+    setStageFeedback(null);
+  };
+
+  const buildStagedRecord = (
+    item: DiscourseShabdabodhaResult
+  ): StagedCorpusRecord => {
+    const recordId = item.id || `rec-${Date.now()}`;
+    return {
+      recordId,
+      createdAt: new Date().toISOString(),
+      developedBy: 'Tapas Khanra',
+      sourceDatasetNote:
+        'Extended from UoH 226-sentence Shabdabodha corpus to discourse-level verbal cognition',
+      data: {
+        ...item,
+        id: recordId,
+        correction: {
+          isEdited: Boolean(item.correction?.isEdited),
+          correctedBy: annotatorName.trim() || 'Tapas Khanra',
+          correctedAt:
+            item.correction?.correctedAt || new Date().toISOString(),
+          correctionNotes: correctionNotes.trim() || item.correction?.correctionNotes,
+        },
+      },
+    };
+  };
+
+  const handleStageCurrentRecord = () => {
+    if (!result) return;
+    const record = buildStagedRecord(result);
+    setStagedRecords((prev) => {
+      const idx = prev.findIndex((r) => r.recordId === record.recordId);
+      if (idx >= 0) {
+        return prev.map((r, i) => (i === idx ? record : r));
+      }
+      return [record, ...prev];
+    });
+    setStageFeedback('Staged for GitHub corpus commit.');
+  };
+
   const handleExportMarkdown = () => {
     if (!result) return;
     const lines: string[] = [
       '# Shabdabodha Discourse Analysis',
       '',
+      'Developed by Tapas Khanra',
       `Model: ${result.modelUsed}`,
+      `Notation Style: ${result.notationStyle || notationStyle}`,
+      result.correction?.isEdited
+        ? `Corrected By: ${result.correction.correctedBy} (${result.correction.correctedAt || ''})`
+        : 'Status: Generated',
       '',
       '## Input Discourse',
       result.inputText,
       '',
-      '## Sentence Level (sb_words & sb_sentence)',
+      '## Section I: Sentence Level (Parsing, sb_words & sb_sentence)',
     ];
 
     for (const s of result.sentences) {
       lines.push(`### ${s.sentenceId}: ${s.sanskritText}`);
       if (s.englishTranslation) lines.push(`Translation: ${s.englishTranslation}`);
+      if (s.morphologicalAnalysis) {
+        lines.push('', 'Morphological Analysis:', s.morphologicalAnalysis);
+      }
+      if (s.karakaMapping) {
+        lines.push('', 'Kāraka Mapping:', s.karakaMapping);
+      }
+      if (s.dependencyStructure) {
+        lines.push('', 'Dependency Structure:', s.dependencyStructure);
+      }
       lines.push('');
-      lines.push('Constituents (sb_words):');
+      lines.push('Constituents (sb_words / WM):');
       for (const w of s.sbWords) {
         lines.push(
           `- ${w.wordId}: ${w.constituents} | ${w.sanskritMeaning} | ${w.englishMeaning}`
         );
       }
       lines.push('');
-      lines.push(`sb_sentence: ${s.sbSentence}`);
+      lines.push(`sb_sentence (SM): ${s.sbSentence}`);
       if (s.sentenceMeaningEnglish) {
         lines.push(`Sentence meaning: ${s.sentenceMeaningEnglish}`);
+      }
+      if (s.explanation) {
+        lines.push(`Explanation: ${s.explanation}`);
       }
       lines.push('');
     }
 
-    lines.push('## Discourse Level (sb_discourse)');
+    lines.push('## Section II: Discourse Level (sb_discourse)');
     lines.push(result.sbDiscourse);
     if (result.discourseHead) lines.push(`Semantic Head: ${result.discourseHead}`);
     if (result.discourseSummaryEnglish) {
       lines.push(`English Summary: ${result.discourseSummaryEnglish}`);
+    }
+    if (result.discourseExplanation) {
+      lines.push(`Discourse Explanation: ${result.discourseExplanation}`);
     }
 
     const blob = new Blob([lines.join('\n')], { type: 'text/markdown;charset=utf-8' });
@@ -161,6 +310,50 @@ export function App() {
     setError(null);
     setActiveSection('analyzer');
   };
+
+  const handleSentenceChange = (idx: number, updated: SentenceShabdabodha) => {
+    updateResult((prev) => ({
+      ...prev,
+      sentences: prev.sentences.map((s, i) => (i === idx ? updated : s)),
+    }));
+  };
+
+  const handleAddSentence = () => {
+    updateResult((prev) => ({
+      ...prev,
+      sentences: [
+        ...prev.sentences,
+        {
+          sentenceId: `S${prev.sentences.length + 1}`,
+          sanskritText: '',
+          englishTranslation: '',
+          morphologicalAnalysis: '',
+          karakaMapping: '',
+          dependencyStructure: '',
+          sbWords: [],
+          sbSentence: '',
+          sentenceMeaningEnglish: '',
+          explanation: '',
+        },
+      ],
+    }));
+  };
+
+  const handleDeleteSentence = (idx: number) => {
+    updateResult((prev) => ({
+      ...prev,
+      sentences: prev.sentences.filter((_, i) => i !== idx),
+    }));
+  };
+
+  const handleTransitionsChange = (next: DiscourseTransition[]) => {
+    updateResult((prev) => ({
+      ...prev,
+      transitions: next,
+    }));
+  };
+
+  const currentStagedCandidate = result ? buildStagedRecord(result) : null;
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
@@ -195,6 +388,17 @@ export function App() {
             </button>
             <button
               type="button"
+              onClick={() => setActiveSection('corpus')}
+              className={`py-1 transition-colors whitespace-nowrap shrink-0 ${
+                activeSection === 'corpus'
+                  ? 'text-blue-800 border-b-2 border-blue-800'
+                  : 'hover:text-slate-900'
+              }`}
+            >
+              Reference Corpus
+            </button>
+            <button
+              type="button"
               onClick={() => setActiveSection('dataset')}
               className={`py-1 transition-colors whitespace-nowrap shrink-0 ${
                 activeSection === 'dataset'
@@ -203,17 +407,6 @@ export function App() {
               }`}
             >
               Prompt Dataset
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveSection('examples')}
-              className={`py-1 transition-colors whitespace-nowrap shrink-0 ${
-                activeSection === 'examples'
-                  ? 'text-blue-800 border-b-2 border-blue-800'
-                  : 'hover:text-slate-900'
-              }`}
-            >
-              Examples
             </button>
             <button
               type="button"
@@ -248,22 +441,27 @@ export function App() {
 
       {/* Mobile Navigation Bar */}
       <div className="md:hidden bg-white border-b border-slate-200 px-4 py-2 flex items-center gap-4 overflow-x-auto text-xs font-medium text-slate-600">
-        {(['analyzer', 'dataset', 'examples', 'methodology'] as ActiveSection[]).map(
-          (tab) => (
-            <button
-              key={tab}
-              type="button"
-              onClick={() => setActiveSection(tab)}
-              className={`py-1 capitalize whitespace-nowrap shrink-0 ${
-                activeSection === tab
-                  ? 'text-blue-800 font-semibold'
-                  : 'hover:text-slate-900'
-              }`}
-            >
-              {tab === 'dataset' ? 'Prompt Dataset' : tab}
-            </button>
-          )
-        )}
+        {(
+          [
+            { id: 'analyzer', label: 'Analyzer' },
+            { id: 'corpus', label: 'Reference Corpus' },
+            { id: 'dataset', label: 'Prompt Dataset' },
+            { id: 'methodology', label: 'Methodology' },
+          ] as const
+        ).map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setActiveSection(tab.id)}
+            className={`py-1 whitespace-nowrap shrink-0 ${
+              activeSection === tab.id
+                ? 'text-blue-800 font-semibold'
+                : 'hover:text-slate-900'
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
       </div>
 
       {/* Main Content */}
@@ -277,19 +475,20 @@ export function App() {
                   Discourse Verbal Cognition
                 </h1>
                 <p className="text-sm text-slate-600 mt-1.5 leading-relaxed">
-                  Connect two or more Sanskrit sentences into a unified{' '}
-                  <span className="font-mono-notation text-xs text-slate-800">
-                    sb_discourse
-                  </span>{' '}
-                  representation alongside word constituents (
+                  Synthesize multi-sentence Sanskrit discourse grounded in the
+                  226-sentence UoH Śābdabodha corpus—producing{' '}
                   <span className="font-mono-notation text-xs text-slate-800">
                     sb_words
                   </span>
-                  ) and sentence parses (
+                  ,{' '}
                   <span className="font-mono-notation text-xs text-slate-800">
                     sb_sentence
                   </span>
-                  ).
+                  , and unified{' '}
+                  <span className="font-mono-notation text-xs text-slate-800">
+                    sb_discourse
+                  </span>{' '}
+                  with full correction and GitHub commit support.
                 </p>
               </div>
 
@@ -315,7 +514,7 @@ export function App() {
                     className="w-full px-3.5 py-3 text-base font-sanskrit leading-relaxed text-slate-900 bg-slate-50 border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-700/20 focus:border-blue-700"
                   />
                   <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                    <span>Load preset:</span>
+                    <span>Presets:</span>
                     {DISCOURSE_PRESETS.slice(0, 3).map((preset, idx) => (
                       <span key={preset.id} className="inline-flex items-center gap-2">
                         {idx > 0 && <span aria-hidden="true">/</span>}
@@ -332,6 +531,33 @@ export function App() {
                 </div>
 
                 <div className="pt-4 border-t border-slate-200 space-y-4">
+                  <div>
+                    <div className="text-xs font-medium text-slate-700 mb-2">
+                      Notation Style
+                    </div>
+                    <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-md">
+                      {(
+                        [
+                          { id: 'uoh', label: 'UoH Dataset (_प्रनि_..._वि)' },
+                          { id: 'nyaya-full', label: 'Full (-निष्ठप्रकारता-)' },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setNotationStyle(opt.id)}
+                          className={`px-2.5 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap truncate ${
+                            notationStyle === opt.id
+                              ? 'bg-white text-slate-900 shadow-xs'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
                   <div>
                     <div className="text-xs font-medium text-slate-700 mb-2">
                       Śābdabodha View Rule
@@ -422,6 +648,7 @@ export function App() {
                     onClick={() => {
                       setSanskritInput(DISCOURSE_PRESETS[0].sentences);
                       setResult(null);
+                      setOriginalResult(null);
                       setError(null);
                     }}
                     className="inline-flex items-center gap-1.5 px-3.5 py-2.5 text-sm font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
@@ -432,8 +659,81 @@ export function App() {
                 </div>
               </div>
 
+              {/* Staged Corrected Corpus Queue */}
+              <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-xs font-semibold text-slate-900">
+                      Corrected Corpus Queue ({stagedRecords.length})
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Stage corrected annotations locally and commit them together to GitHub.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setIsGitHubModalOpen(true)}
+                    disabled={stagedRecords.length === 0 && !result}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-slate-900 rounded-md hover:bg-slate-800 disabled:opacity-40 whitespace-nowrap"
+                  >
+                    <GitHubIcon className="w-3.5 h-3.5" />
+                    <span>Save to GitHub</span>
+                  </button>
+                </div>
+
+                {stagedRecords.length > 0 && (
+                  <ul className="divide-y divide-slate-100 border-t border-slate-200 pt-2 max-h-48 overflow-y-auto">
+                    {stagedRecords.map((rec) => (
+                      <li
+                        key={rec.recordId}
+                        className="py-2 flex items-center justify-between gap-2 text-xs"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setResult(structuredClone(rec.data));
+                            setOriginalResult(structuredClone(rec.data));
+                            setSanskritInput(rec.data.inputText);
+                            setGlobalEditMode(false);
+                          }}
+                          className="text-left min-w-0 flex-1 hover:text-blue-800"
+                        >
+                          <div className="font-sanskrit font-medium text-slate-900 truncate">
+                            {rec.data.inputText.split('\n')[0]}
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            {rec.data.sentences.length} sentences ·{' '}
+                            {rec.data.correction?.isEdited ? 'Corrected' : 'Generated'}
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setStagedRecords((prev) =>
+                              prev.filter((r) => r.recordId !== rec.recordId)
+                            )
+                          }
+                          title="Remove from queue"
+                          className="p-1 text-slate-400 hover:text-red-700 rounded shrink-0"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
               <div className="text-xs text-slate-500 leading-relaxed px-1">
-                Active dataset &amp; joining rules can be inspected or refined in{' '}
+                Browse or combine sentences from the 226-entry dataset in{' '}
+                <button
+                  type="button"
+                  onClick={() => setActiveSection('corpus')}
+                  className="text-blue-800 hover:underline font-medium"
+                >
+                  Reference Corpus
+                </button>{' '}
+                or inspect prompt rules in{' '}
                 <button
                   type="button"
                   onClick={() => setActiveSection('dataset')}
@@ -445,7 +745,7 @@ export function App() {
               </div>
             </section>
 
-            {/* Right Results Column */}
+            {/* Right Results & Correction Column */}
             <section className="lg:col-span-7 space-y-6">
               {error && (
                 <div
@@ -465,8 +765,8 @@ export function App() {
                   <div className="flex items-center gap-3 text-sm font-medium text-slate-900">
                     <Loader2 className="w-4 h-4 animate-spin text-blue-800" />
                     <span>
-                      Synthesizing word constituents, sentence cognitions, and unified
-                      discourse head...
+                      Synthesizing morphological parses, sb_words, sb_sentence, and
+                      unified sb_discourse...
                     </span>
                   </div>
                   <div className="space-y-2.5 pt-2">
@@ -485,12 +785,13 @@ export function App() {
                     </div>
                     <div className="space-y-2">
                       <h2 className="font-display text-xl font-semibold text-slate-900">
-                        Ready for Discourse Analysis
+                        Ready for Discourse Analysis &amp; Annotation
                       </h2>
                       <p className="text-sm text-slate-600 leading-relaxed max-w-xl">
-                        Click <strong>Generate Śābdabodha</strong> to evaluate the
-                        loaded Sanskrit sequence using your expert prompt rules and
-                        annotated reference dataset.
+                        Click <strong>Generate Śābdabodha</strong> to analyze the Sanskrit
+                        sequence using dynamic examples from your 226-sentence UoH dataset,
+                        correct any generated mapping inline, and commit verified records
+                        to GitHub.
                       </p>
                     </div>
                   </div>
@@ -498,32 +799,31 @@ export function App() {
                   <div className="pt-5 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-3 gap-5 text-xs">
                     <div className="space-y-1">
                       <div className="font-semibold text-slate-900">
-                        01. Word Constituents
+                        01. Parsing &amp; WM
                       </div>
                       <p className="text-slate-600 leading-relaxed">
-                        Extracts{' '}
-                        <span className="font-mono-notation">sb_words</span> (प्रकृति
-                        + प्रत्यय) and Sanskrit/English WM glosses per sentence.
+                        Extracts morphological analysis, kāraka roles,{' '}
+                        <span className="font-mono-notation">sb_words</span>, and Sanskrit
+                        WM representations.
                       </p>
                     </div>
                     <div className="space-y-1">
                       <div className="font-semibold text-slate-900">
-                        02. Sentence Cognition
+                        02. Sentence SM &amp; Correction
                       </div>
                       <p className="text-slate-600 leading-relaxed">
-                        Builds{' '}
-                        <span className="font-mono-notation">sb_sentence</span> in{' '}
-                        <span className="font-sanskrit">प्रकारता-निरूपित-विशेष्यता</span>{' '}
-                        notation.
+                        Generates <span className="font-mono-notation">sb_sentence</span>{' '}
+                        with inline editing on every word, mapping, and explanation.
                       </p>
                     </div>
                     <div className="space-y-1">
                       <div className="font-semibold text-slate-900">
-                        03. Discourse Unity
+                        03. Discourse &amp; GitHub Save
                       </div>
                       <p className="text-slate-600 leading-relaxed">
-                        Resolves co-references and merges all sentences into one{' '}
-                        <span className="font-mono-notation">sb_discourse</span>.
+                        Merges sentences into one{' '}
+                        <span className="font-mono-notation">sb_discourse</span> and
+                        commits corrected corpus files to GitHub.
                       </p>
                     </div>
                   </div>
@@ -532,6 +832,113 @@ export function App() {
 
               {!isLoading && result && (
                 <div className="space-y-6">
+                  {/* Correction & Action Bar */}
+                  <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+                        <span className="font-semibold text-slate-900">
+                          {result.correction?.isEdited
+                            ? `Corrected (${result.correction.correctedBy})`
+                            : 'Model Output'}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-mono-notation">{result.modelUsed}</span>
+                        {stageFeedback && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="text-emerald-700 font-medium">
+                              {stageFeedback}
+                            </span>
+                          </>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setGlobalEditMode((v) => !v);
+                            setEditDiscourseSection((v) => !v);
+                          }}
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border transition-colors whitespace-nowrap ${
+                            globalEditMode
+                              ? 'bg-blue-800 text-white border-blue-800'
+                              : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                          }`}
+                        >
+                          {globalEditMode ? (
+                            <>
+                              <Check className="w-3.5 h-3.5" />
+                              <span>Done Editing All</span>
+                            </>
+                          ) : (
+                            <>
+                              <Pencil className="w-3.5 h-3.5" />
+                              <span>Correct All Data</span>
+                            </>
+                          )}
+                        </button>
+
+                        {result.correction?.isEdited && originalResult && (
+                          <button
+                            type="button"
+                            onClick={handleResetCorrections}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50 whitespace-nowrap"
+                          >
+                            <Undo2 className="w-3.5 h-3.5" />
+                            <span>Revert</span>
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={handleStageCurrentRecord}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-blue-900 bg-blue-50 border border-blue-200 rounded-md hover:bg-blue-100 whitespace-nowrap"
+                        >
+                          <BookmarkCheck className="w-3.5 h-3.5" />
+                          <span>Stage Corrected Record</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setIsGitHubModalOpen(true)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-slate-900 rounded-md hover:bg-slate-800 whitespace-nowrap"
+                        >
+                          <GitHubIcon className="w-3.5 h-3.5" />
+                          <span>Save to GitHub</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {(globalEditMode || result.correction?.isEdited) && (
+                      <div className="pt-3 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                        <div>
+                          <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                            Annotator / Reviewer
+                          </label>
+                          <input
+                            type="text"
+                            value={annotatorName}
+                            onChange={(e) => setAnnotatorName(e.target.value)}
+                            className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded focus:outline-none focus:border-blue-700"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                            Correction Notes (optional)
+                          </label>
+                          <input
+                            type="text"
+                            value={correctionNotes}
+                            onChange={(e) => setCorrectionNotes(e.target.value)}
+                            placeholder="e.g. Fixed क्त्वा precedence and Nyāya head binding"
+                            className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded focus:outline-none focus:border-blue-700"
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
                   {/* Unified Discourse Result */}
                   <div className="bg-white border border-slate-200 rounded-lg p-6 space-y-5">
                     <div className="flex flex-wrap items-start justify-between gap-4">
@@ -539,13 +946,40 @@ export function App() {
                         <div className="text-xs text-slate-500 flex items-center gap-2">
                           <span>Section II · Discourse Level</span>
                           <span aria-hidden="true">·</span>
-                          <span>Model: {result.modelUsed}</span>
+                          <span>
+                            {result.notationStyle === 'nyaya-full'
+                              ? 'Full Navya-Nyāya Notation'
+                              : 'UoH Dataset Notation'}
+                          </span>
                         </div>
                         <h2 className="font-display text-xl font-semibold text-slate-900 mt-1">
                           Unified Discourse Śābdabodha (sb_discourse)
                         </h2>
                       </div>
                       <div className="flex items-center gap-2">
+                        {!globalEditMode && (
+                          <button
+                            type="button"
+                            onClick={() => setEditDiscourseSection((v) => !v)}
+                            className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-md border whitespace-nowrap ${
+                              editDiscourseSection
+                                ? 'bg-blue-800 text-white border-blue-800'
+                                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                            }`}
+                          >
+                            {editDiscourseSection ? (
+                              <>
+                                <Check className="w-3.5 h-3.5" />
+                                <span>Done</span>
+                              </>
+                            ) : (
+                              <>
+                                <Pencil className="w-3.5 h-3.5" />
+                                <span>Correct Discourse</span>
+                              </>
+                            )}
+                          </button>
+                        )}
                         {result.rawOutput && (
                           <button
                             type="button"
@@ -561,7 +995,7 @@ export function App() {
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50 transition-colors whitespace-nowrap"
                         >
                           <Download className="w-3.5 h-3.5" />
-                          <span>Export</span>
+                          <span>Export MD</span>
                         </button>
                       </div>
                     </div>
@@ -570,6 +1004,77 @@ export function App() {
                       <pre className="p-4 bg-slate-50 border border-slate-200 rounded-md text-xs font-mono-notation text-slate-800 whitespace-pre-wrap leading-relaxed overflow-x-auto">
                         {result.rawOutput}
                       </pre>
+                    ) : globalEditMode || editDiscourseSection ? (
+                      <div className="space-y-4 text-xs">
+                        <div>
+                          <label className="block font-semibold text-slate-700 mb-1">
+                            One-Line sb_discourse
+                          </label>
+                          <textarea
+                            rows={4}
+                            value={result.sbDiscourse}
+                            onChange={(e) =>
+                              updateResult((prev) => ({
+                                ...prev,
+                                sbDiscourse: e.target.value,
+                              }))
+                            }
+                            className="w-full p-3 font-mono-notation text-xs bg-slate-50 border border-slate-200 rounded-md focus:outline-none focus:border-blue-700"
+                          />
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                          <div>
+                            <label className="block font-semibold text-slate-700 mb-1">
+                              Ultimate Semantic Head
+                            </label>
+                            <input
+                              type="text"
+                              value={result.discourseHead}
+                              onChange={(e) =>
+                                updateResult((prev) => ({
+                                  ...prev,
+                                  discourseHead: e.target.value,
+                                }))
+                              }
+                              className="w-full px-3 py-2 font-sanskrit bg-slate-50 border border-slate-200 rounded-md focus:outline-none focus:border-blue-700"
+                            />
+                          </div>
+                          <div className="sm:col-span-2">
+                            <label className="block font-semibold text-slate-700 mb-1">
+                              Cohesive English Rendering
+                            </label>
+                            <textarea
+                              rows={2}
+                              value={result.discourseSummaryEnglish}
+                              onChange={(e) =>
+                                updateResult((prev) => ({
+                                  ...prev,
+                                  discourseSummaryEnglish: e.target.value,
+                                }))
+                              }
+                              className="w-full p-2 bg-slate-50 border border-slate-200 rounded-md focus:outline-none focus:border-blue-700"
+                            />
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="block font-semibold text-slate-700 mb-1">
+                            Discourse Explanation
+                          </label>
+                          <textarea
+                            rows={2}
+                            value={result.discourseExplanation || ''}
+                            onChange={(e) =>
+                              updateResult((prev) => ({
+                                ...prev,
+                                discourseExplanation: e.target.value,
+                              }))
+                            }
+                            className="w-full p-2 bg-slate-50 border border-slate-200 rounded-md focus:outline-none focus:border-blue-700"
+                          />
+                        </div>
+                      </div>
                     ) : (
                       <>
                         <BracketTreeViewer
@@ -577,27 +1082,39 @@ export function App() {
                           title="One-Line sb_discourse"
                         />
 
-                        {(result.discourseHead || result.discourseSummaryEnglish) && (
-                          <div className="pt-4 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm">
-                            {result.discourseHead && (
-                              <div>
-                                <div className="text-xs font-medium text-slate-500 mb-1">
-                                  Ultimate Semantic Head
+                        {(result.discourseHead ||
+                          result.discourseSummaryEnglish ||
+                          result.discourseExplanation) && (
+                          <div className="pt-4 border-t border-slate-200 space-y-4 text-sm">
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                              {result.discourseHead && (
+                                <div>
+                                  <div className="text-xs font-medium text-slate-500 mb-1">
+                                    Ultimate Semantic Head
+                                  </div>
+                                  <div className="font-sanskrit font-medium text-slate-900">
+                                    {result.discourseHead}
+                                  </div>
                                 </div>
-                                <div className="font-sanskrit font-medium text-slate-900">
-                                  {result.discourseHead}
+                              )}
+                              {result.discourseSummaryEnglish && (
+                                <div className="sm:col-span-2">
+                                  <div className="text-xs font-medium text-slate-500 mb-1">
+                                    Cohesive English Rendering
+                                  </div>
+                                  <p className="text-slate-700 leading-relaxed">
+                                    {result.discourseSummaryEnglish}
+                                  </p>
                                 </div>
-                              </div>
-                            )}
-                            {result.discourseSummaryEnglish && (
-                              <div className="sm:col-span-2">
-                                <div className="text-xs font-medium text-slate-500 mb-1">
-                                  Cohesive English Rendering
-                                </div>
-                                <p className="text-slate-700 leading-relaxed">
-                                  {result.discourseSummaryEnglish}
-                                </p>
-                              </div>
+                              )}
+                            </div>
+                            {result.discourseExplanation && (
+                              <p className="text-xs text-slate-600 leading-relaxed bg-slate-50 border border-slate-200 rounded p-3">
+                                <span className="font-semibold text-slate-800">
+                                  Discourse Synthesis Note:{' '}
+                                </span>
+                                {result.discourseExplanation}
+                              </p>
                             )}
                           </div>
                         )}
@@ -605,104 +1122,58 @@ export function App() {
                     )}
                   </div>
 
-                  {/* Discourse Flow Diagram */}
+                  {/* Discourse Flow Diagram (Editable in Global Edit Mode) */}
                   <DiscourseFlowDiagram
                     sentences={result.sentences}
                     transitions={result.transitions}
                     discourseHead={result.discourseHead}
+                    editMode={globalEditMode || editDiscourseSection}
+                    onUpdateTransitions={handleTransitionsChange}
                   />
 
                   {/* Sentence-level & Word-level Breakdown */}
                   <div className="space-y-5">
-                    <div className="flex items-baseline justify-between">
+                    <div className="flex items-center justify-between gap-2">
                       <h3 className="font-display text-lg font-semibold text-slate-900">
                         Section I · Sentence &amp; Word Analysis
                       </h3>
-                      <span className="text-xs text-slate-500 tabular-nums">
-                        {result.sentences.length} sentences analyzed
-                      </span>
+                      <div className="flex items-center gap-3">
+                        <span className="text-xs text-slate-500 tabular-nums">
+                          {result.sentences.length} sentences analyzed
+                        </span>
+                        {globalEditMode && (
+                          <button
+                            type="button"
+                            onClick={handleAddSentence}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-blue-800 bg-white border border-slate-200 rounded hover:bg-slate-50"
+                          >
+                            <Plus className="w-3 h-3" />
+                            <span>Add Sentence</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
 
-                    {result.sentences.map((sentence) => (
-                      <article
-                        key={sentence.sentenceId}
-                        className="bg-white border border-slate-200 rounded-lg p-5 space-y-5"
-                      >
-                        <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2 pb-4 border-b border-slate-200">
-                          <div className="flex items-baseline gap-3">
-                            <span className="font-mono-notation text-xs font-semibold text-blue-800 tabular-nums">
-                              {sentence.sentenceId}
-                            </span>
-                            <h4 className="font-sanskrit text-lg font-medium text-slate-900">
-                              {sentence.sanskritText}
-                            </h4>
-                          </div>
-                          {sentence.englishTranslation && (
-                            <span className="text-sm text-slate-600">
-                              {sentence.englishTranslation}
-                            </span>
-                          )}
-                        </div>
-
-                        {sentence.sbWords.length > 0 && (
-                          <div className="overflow-x-auto">
-                            <table className="w-full text-left border-collapse text-xs">
-                              <thead>
-                                <tr className="border-b border-slate-200 text-slate-500 font-medium">
-                                  <th className="py-2 pr-3 whitespace-nowrap">ID</th>
-                                  <th className="py-2 pr-4 whitespace-nowrap">
-                                    Constituents (sb_words)
-                                  </th>
-                                  <th className="py-2 pr-4">
-                                    Meaning Construction (Sanskrit)
-                                  </th>
-                                  <th className="py-2">English Meaning</th>
-                                </tr>
-                              </thead>
-                              <tbody className="divide-y divide-slate-100">
-                                {sentence.sbWords.map((word) => (
-                                  <tr key={word.wordId} className="align-top">
-                                    <td className="py-2.5 pr-3 font-mono-notation text-slate-500 tabular-nums whitespace-nowrap">
-                                      {word.wordId}
-                                    </td>
-                                    <td className="py-2.5 pr-4 font-sanskrit font-medium text-slate-900 whitespace-nowrap">
-                                      {word.constituents}
-                                    </td>
-                                    <td className="py-2.5 pr-4 font-mono-notation text-slate-800 leading-relaxed">
-                                      {word.sanskritMeaning}
-                                    </td>
-                                    <td className="py-2.5 text-slate-600 leading-relaxed">
-                                      {word.englishMeaning}
-                                    </td>
-                                  </tr>
-                                ))}
-                              </tbody>
-                            </table>
-                          </div>
-                        )}
-
-                        {sentence.sbSentence && (
-                          <BracketTreeViewer
-                            expression={sentence.sbSentence}
-                            title={`sb_sentence (${sentence.sentenceId})`}
-                          />
-                        )}
-
-                        {sentence.sentenceMeaningEnglish && (
-                          <p className="text-xs text-slate-600 leading-relaxed">
-                            <span className="font-semibold text-slate-800">
-                              Sentence meaning in English:{' '}
-                            </span>
-                            {sentence.sentenceMeaningEnglish}
-                          </p>
-                        )}
-                      </article>
+                    {result.sentences.map((sentence, idx) => (
+                      <SentenceCard
+                        key={`${sentence.sentenceId}-${idx}`}
+                        sentence={sentence}
+                        index={idx}
+                        globalEditMode={globalEditMode}
+                        onChange={(updated) => handleSentenceChange(idx, updated)}
+                        canDelete={result.sentences.length > 1}
+                        onDelete={() => handleDeleteSentence(idx)}
+                      />
                     ))}
                   </div>
                 </div>
               )}
             </section>
           </div>
+        )}
+
+        {activeSection === 'corpus' && (
+          <ReferenceCorpusBrowser onLoadInAnalyzer={loadPreset} />
         )}
 
         {activeSection === 'dataset' && (
@@ -714,7 +1185,8 @@ export function App() {
                 </h1>
                 <p className="text-sm text-slate-600 mt-1">
                   Customize the system prompt and annotated sentence-to-discourse few-shot
-                  reference sent with each request.
+                  reference sent alongside automatically matched entries from the
+                  226-sentence UoH dataset.
                 </p>
               </div>
               <button
@@ -766,51 +1238,6 @@ export function App() {
           </div>
         )}
 
-        {activeSection === 'examples' && (
-          <div className="max-w-4xl space-y-6">
-            <div>
-              <h1 className="font-display text-2xl font-semibold text-slate-900">
-                Curated Discourse Corpus
-              </h1>
-              <p className="text-sm text-slate-600 mt-1">
-                Select any multi-sentence Sanskrit sequence to load into the analyzer.
-              </p>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              {DISCOURSE_PRESETS.map((preset) => (
-                <div
-                  key={preset.id}
-                  className="bg-white border border-slate-200 rounded-lg p-5 flex flex-col justify-between gap-4"
-                >
-                  <div className="space-y-2.5">
-                    <div className="text-xs text-slate-500">{preset.subtitle}</div>
-                    <h2 className="font-display text-lg font-semibold text-slate-900">
-                      {preset.title}
-                    </h2>
-                    <pre className="p-3 bg-slate-50 border border-slate-200 rounded text-sm font-sanskrit text-slate-900 whitespace-pre-wrap leading-relaxed">
-                      {preset.sentences}
-                    </pre>
-                    <p className="text-xs text-slate-600 leading-relaxed">
-                      {preset.notes}
-                    </p>
-                  </div>
-                  <div>
-                    <button
-                      type="button"
-                      onClick={() => loadPreset(preset.sentences)}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-blue-800 rounded-md hover:bg-blue-900 transition-colors whitespace-nowrap"
-                    >
-                      <Play className="w-3.5 h-3.5" />
-                      <span>Load in Analyzer</span>
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
         {activeSection === 'methodology' && (
           <div className="max-w-3xl space-y-6">
             <div>
@@ -818,7 +1245,8 @@ export function App() {
                 Discourse Joining Methodology
               </h1>
               <p className="text-sm text-slate-600 mt-1">
-                Formal linguistic rules governing multi-sentence Śābdabodha synthesis.
+                Formal linguistic rules extending the 226-sentence UoH Śābdabodha dataset
+                into multi-sentence discourse synthesis.
               </p>
             </div>
 
@@ -854,18 +1282,28 @@ export function App() {
 
               <div className="p-6 space-y-2">
                 <h2 className="text-base font-semibold text-slate-900">
-                  03. Consequent Action Synthesis
+                  03. Consequent Action &amp; UoH Discourse Wrappers
                 </h2>
                 <p className="text-sm text-slate-600 leading-relaxed">
-                  When sentences express sequential or purposive events without direct
-                  pronominal overlap, Vyākaraṇa verbal heads are linked via discourse
-                  connectives such as{' '}
-                  <span className="font-sanskrit font-medium text-slate-900">समुच्चय</span>
+                  When sentences express sequential, conditional, causal, or coordinated
+                  events, Vyākaraṇa verbal heads are linked via UoH discourse wrappers (such
+                  as{' '}
+                  <span className="font-sanskrit font-medium text-slate-900">
+                    समुच्चयविशिष्ट_
+                  </span>
                   ,{' '}
-                  <span className="font-sanskrit font-medium text-slate-900">आनन्तर्य</span>
+                  <span className="font-sanskrit font-medium text-slate-900">
+                    अनन्तरकालविशिष्ट_
+                  </span>
+                  ,{' '}
+                  <span className="font-sanskrit font-medium text-slate-900">
+                    कार्यकारणविशिष्ट_
+                  </span>
                   , and{' '}
-                  <span className="font-sanskrit font-medium text-slate-900">प्रयोजन</span>{' '}
-                  into a single one-line{' '}
+                  <span className="font-sanskrit font-medium text-slate-900">
+                    आवश्यकतापरिणामविशिष्ट_
+                  </span>
+                  ) into a single one-line{' '}
                   <span className="font-mono-notation text-xs">sb_discourse</span> with one
                   ultimate semantic head.
                 </p>
@@ -874,6 +1312,28 @@ export function App() {
           </div>
         )}
       </main>
+
+      {/* Clean Attribution Footer */}
+      <footer className="bg-white border-t border-slate-200 mt-12">
+        <div className="max-w-[1360px] mx-auto px-6 py-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
+          <span>
+            Shabdabodha Discourse · Computational Sanskrit Verbal Cognition Workbench
+          </span>
+          <span className="font-medium text-slate-700">
+            Developed by Tapas Khanra
+          </span>
+        </div>
+      </footer>
+
+      <GitHubSaveModal
+        isOpen={isGitHubModalOpen}
+        onClose={() => setIsGitHubModalOpen(false)}
+        currentRecord={currentStagedCandidate}
+        stagedRecords={stagedRecords}
+        onSaveSuccess={() => {
+          setStageFeedback('Committed to GitHub.');
+        }}
+      />
     </div>
   );
 }

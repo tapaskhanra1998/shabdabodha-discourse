@@ -4,6 +4,7 @@ import type {
   DiscourseShabdabodhaResult,
   DiscourseTransition,
   ModelCapabilities,
+  NotationStyle,
   SentenceShabdabodha,
   WordConstituent,
 } from '../src/types/shabdabodha.js';
@@ -11,6 +12,7 @@ import {
   FEW_SHOT_REFERENCE_EXAMPLE,
   SYSTEM_EXPERT_PROMPT,
 } from '../src/data/promptDataset.js';
+import { selectRelevantDatasetExamples } from './datasetParser.js';
 
 const BASE_MODEL = 'gemini-4-hydrogen';
 
@@ -250,21 +252,43 @@ function buildPromptText(
   sanskritInput: string,
   systemPrompt: string,
   fewShotExample: string,
-  preferredView: string
+  preferredView: string,
+  notationStyle: NotationStyle
 ): string {
   const viewGuidance =
     preferredView === 'auto'
       ? 'Choose Nyaya (nominative head) or Vyakarana (verbal head) per sentence transition following the discourse co-reference and consequent action rules.'
       : `Prioritize the ${preferredView} shabdabodha convention where applicable while preserving discourse co-reference rules.`;
 
+  const notationGuidance =
+    notationStyle === 'uoh'
+      ? 'Use the UoH compact Śābdabodha convention from the 226-sentence Sentence Dataset (_प्रनि_, _वि, प्रकृ_..._प्रनि_त्यर्थ_..._वि, प्रपु_एव_प्रनि_कर्तृ_वि, and outer wrappers like समुच्चयविशिष्ट_, अनन्तरकालविशिष्ट_, आवश्यकतापरिणामविशिष्ट_, कार्यकारणविशिष्ट_, विरोधविशिष्ट_, विकल्पविशिष्ट_ for sb_discourse).'
+      : 'Use the full Navya-Nyāya Śābdabodha convention (-निष्ठ-प्रकारता-निरूपित-...-निष्ठ-विशेष्यता) for WM, sb_sentence, and sb_discourse.';
+
+  const retrievedEntries = selectRelevantDatasetExamples(sanskritInput, 4);
+  const retrievedCorpusContext = retrievedEntries
+    .map(
+      (entry) => `[Dataset ${entry.id} · ${entry.categoryLabel}]
+Sanskrit Sentence: ${entry.sanskritSentence}
+English Translation: ${entry.englishTranslation}
+Word-Level Mapping (WM):
+${entry.wordMappings.map((wm) => `${wm.word}: ${wm.mapping}`).join('\n')}
+Sentence-Level Mapping (SM): ${entry.sentenceMapping}`
+    )
+    .join('\n\n');
+
   return `${systemPrompt}
 
 View Guidance: ${viewGuidance}
+Notation Style: ${notationGuidance}
 
-Reference Annotated Dataset (Sentence Level & Section II Discourse Level):
+Matched Entries from the 226-Sentence UoH Reference Dataset:
+${retrievedCorpusContext}
+
+Reference Annotated Discourse Example (Sentence Level & Section II Discourse Level):
 ${fewShotExample}
 
-Now analyze the following Sanskrit sentences at the word level (sb_words), sentence level (sb_sentence), and discourse level (sb_discourse):
+Now analyze the following Sanskrit sentences at the word level (sb_words + parsing), sentence level (sb_sentence + explanation), and discourse level (sb_discourse):
 ${sanskritInput}`;
 }
 
@@ -273,13 +297,25 @@ const RESPONSE_SCHEMA = {
   properties: {
     sentences: {
       type: Type.ARRAY,
-      description: 'Per-sentence sb_words and sb_sentence verbal cognition breakdown.',
+      description: 'Per-sentence parsing, sb_words, sb_sentence verbal cognition, and explanation.',
       items: {
         type: Type.OBJECT,
         properties: {
           sentenceId: { type: Type.STRING, description: 'e.g. S1, S2, S3' },
           sanskritText: { type: Type.STRING },
           englishTranslation: { type: Type.STRING },
+          morphologicalAnalysis: {
+            type: Type.STRING,
+            description: 'Concise morphological breakdown per word (base form, gender/number/case or root/tense/person/voice).',
+          },
+          karakaMapping: {
+            type: Type.STRING,
+            description: 'Kāraka / semantic role assignments (कर्तृ, कर्म, करण, सम्प्रदान, अपादान, अधिकरण, क्रिया).',
+          },
+          dependencyStructure: {
+            type: Type.STRING,
+            description: 'Head-modifier dependency relations across tokens in the sentence.',
+          },
           sbWords: {
             type: Type.ARRAY,
             items: {
@@ -290,7 +326,7 @@ const RESPONSE_SCHEMA = {
                 constituents: { type: Type.STRING, description: 'e.g. राम + सु' },
                 sanskritMeaning: {
                   type: Type.STRING,
-                  description: 'WM notation in Sanskrit using प्रकारता-निरूपित-विशेष्यता',
+                  description: 'WM notation in Sanskrit matching the selected notation style.',
                 },
                 englishMeaning: { type: Type.STRING },
                 grammaticalRole: { type: Type.STRING, description: 'e.g. कर्ता, कर्म, क्रिया, अव्यय' },
@@ -300,9 +336,13 @@ const RESPONSE_SCHEMA = {
           },
           sbSentence: {
             type: Type.STRING,
-            description: 'Complete sentence-level Sanskrit shabdabodha expression in brackets.',
+            description: 'Complete sentence-level Sanskrit shabdabodha expression (SM).',
           },
           sentenceMeaningEnglish: { type: Type.STRING },
+          explanation: {
+            type: Type.STRING,
+            description: 'Clear linguistic explanation of the sentence-level SM structure.',
+          },
         },
         required: [
           'sentenceId',
@@ -324,7 +364,7 @@ const RESPONSE_SCHEMA = {
           toSentence: { type: Type.STRING, description: 'e.g. S2' },
           relationNameSanskrit: {
             type: Type.STRING,
-            description: 'e.g. समुच्चय, प्रयोजन, आनन्तर्य, हेतु, तात्पर्य',
+            description: 'e.g. समुच्चय, प्रयोजन, आनन्तर्य, कार्यकारण, आवश्यकतापरिणाम, विरोध, विकल्प',
           },
           relationNameEnglish: { type: Type.STRING },
           appliedView: {
@@ -359,6 +399,10 @@ const RESPONSE_SCHEMA = {
     discourseSummaryEnglish: {
       type: Type.STRING,
       description: 'Cohesive single-sentence English rendering of sb_discourse.',
+    },
+    discourseExplanation: {
+      type: Type.STRING,
+      description: 'Explanation of how co-references and discourse wrappers unify all sentences into one semantic head.',
     },
   },
   required: [
@@ -629,7 +673,8 @@ async function invokeBaseGeminiModel(
   sanskritInput: string,
   systemPrompt: string,
   fewShotExample: string,
-  preferredView: string
+  preferredView: string,
+  notationStyle: NotationStyle
 ): Promise<DiscourseShabdabodhaResult> {
   if (!cfg.geminiApiKey) {
     throw new Error(
@@ -646,7 +691,8 @@ async function invokeBaseGeminiModel(
     sanskritInput,
     systemPrompt,
     fewShotExample,
-    preferredView
+    preferredView,
+    notationStyle
   );
 
   const response = await ai.models.generateContent({
@@ -654,7 +700,7 @@ async function invokeBaseGeminiModel(
     contents: userPrompt,
     config: {
       systemInstruction:
-        'You are a foremost scholar in Sanskrit Śābdabodha (Navya-Nyāya and Pāṇinian Vyākaraṇa verbal cognition) and computational discourse analysis. Follow the exact bracketed प्रकारता-निरूपित-विशेष्यता notation shown in the reference dataset, resolve all co-references across sentences, join consecutive sentences using accurate discourse relations (समुच्चय, प्रयोजन, आनन्तर्य, कारण, हेतु), and output valid JSON matching the schema.',
+        'You are a foremost scholar in Sanskrit Śābdabodha (UoH Computational Śābdabodha, Navya-Nyāya, and Pāṇinian Vyākaraṇa verbal cognition) and discourse analysis. Follow the matched entries from the 226-sentence reference dataset and the selected notation style, resolve all co-references across sentences, join consecutive sentences using accurate discourse relations and wrappers, and output valid JSON matching the schema.',
       responseMimeType: 'application/json',
       responseSchema: RESPONSE_SCHEMA,
     },
@@ -674,6 +720,7 @@ async function invokeBaseGeminiModel(
     inputText: sanskritInput,
     modelUsed: BASE_MODEL,
     executionMode: 'gemini-base',
+    notationStyle,
     sentences: Array.isArray(parsed.sentences) ? parsed.sentences : [],
     transitions: Array.isArray(parsed.transitions)
       ? parsed.transitions.map((t) => ({
@@ -684,6 +731,7 @@ async function invokeBaseGeminiModel(
     sbDiscourse: parsed.sbDiscourse || '',
     discourseHead: parsed.discourseHead || '',
     discourseSummaryEnglish: parsed.discourseSummaryEnglish || '',
+    discourseExplanation: parsed.discourseExplanation || '',
   };
 }
 
@@ -693,6 +741,7 @@ export interface GenerateShabdabodhaRequest {
   fewShotExample?: string;
   preferredView?: 'auto' | 'Nyaya' | 'Vyakarana';
   modelMode?: 'auto' | 'tuned' | 'base';
+  notationStyle?: NotationStyle;
 }
 
 export async function generateDiscourseShabdabodha(
@@ -707,6 +756,7 @@ export async function generateDiscourseShabdabodha(
   const fewShotExample = (req.fewShotExample || FEW_SHOT_REFERENCE_EXAMPLE).trim();
   const preferredView = req.preferredView || 'auto';
   const modelMode = req.modelMode || 'auto';
+  const notationStyle: NotationStyle = req.notationStyle === 'nyaya-full' ? 'nyaya-full' : 'uoh';
 
   const cfg = detectModelConfig();
   const hasTuned = Boolean(cfg.endpointOrModel || cfg.fullUrl);
@@ -731,13 +781,18 @@ export async function generateDiscourseShabdabodha(
       sanskritInput,
       systemPrompt,
       fewShotExample,
-      preferredView
+      preferredView,
+      notationStyle
     );
     const { text, modelLabel } = await invokeVertexTunedModel(cfg, promptText);
     const executionMode = modelLabel.startsWith('tunedModels/')
       ? 'tuned-gemini'
       : 'tuned-vertex';
-    return parsePlainTextTunedOutput(text, sanskritInput, modelLabel, executionMode);
+    const result = parsePlainTextTunedOutput(text, sanskritInput, modelLabel, executionMode);
+    return {
+      ...result,
+      notationStyle,
+    };
   }
 
   return invokeBaseGeminiModel(
@@ -745,6 +800,7 @@ export async function generateDiscourseShabdabodha(
     sanskritInput,
     systemPrompt,
     fewShotExample,
-    preferredView
+    preferredView,
+    notationStyle
   );
 }
