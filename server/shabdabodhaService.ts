@@ -282,7 +282,7 @@ Sentence-Level Mapping (SM): ${entry.sentenceMapping}`
 View Guidance: ${viewGuidance}
 Notation Style: ${notationGuidance}
 
-Matched Entries from the 226-Sentence Reference Dataset:
+Matched Entries from the Reference Sentence Dataset:
 ${retrievedCorpusContext}
 
 Reference Annotated Discourse Example (Sentence Level & Section II Discourse Level):

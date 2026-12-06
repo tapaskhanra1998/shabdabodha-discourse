@@ -118,7 +118,7 @@ export function ReferenceCorpusBrowser({
           </h1>
           <p className="text-sm text-slate-600 mt-1">
             Load a curated multi-sentence discourse sequence, or select any two or more
-            entries from the 226-sentence Śābdabodha reference dataset below to
+            entries from the Śābdabodha sentence reference dataset below to
             synthesize a new discourse-level cognition.
           </p>
         </div>
@@ -154,12 +154,13 @@ export function ReferenceCorpusBrowser({
         </div>
       </section>
 
-      {/* 226-Sentence Reference Dataset Explorer */}
+      {/* Reference Dataset Explorer */}
       <section className="space-y-4 pt-6 border-t border-slate-200">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <h2 className="font-display text-xl font-semibold text-slate-900">
-              Sentence Reference Dataset ({data?.totalCount ?? '226'} Entries)
+              Sentence Reference Dataset
+              {data?.totalCount ? ` (${data.totalCount} Entries)` : ''}
             </h2>
             <p className="text-xs text-slate-600 mt-1">
               Annotated WM, SM, morphological parsing, and structural explanations used as

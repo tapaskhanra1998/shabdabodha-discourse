@@ -13,6 +13,7 @@ import {
   getGitHubAuthStatus,
   getGitHubSession,
   listGitHubRepos,
+  saveReadmeToGitHub,
   saveRecordsToGitHub,
   setGitHubSessionCookie,
   verifySameOriginMutation,
@@ -290,6 +291,43 @@ async function startServer() {
     } catch (err: unknown) {
       const msg =
         err instanceof Error ? err.message : 'Failed to commit corrected data to GitHub.';
+      res.status(400).json({ error: msg });
+    }
+  });
+
+  app.post('/api/github/save-readme', async (req: Request, res: Response) => {
+    if (!verifySameOriginMutation(req)) {
+      res.status(403).json({ error: 'Cross-origin request rejected.' });
+      return;
+    }
+    const session = getGitHubSession(req);
+    if (!session) {
+      res.status(401).json({ error: 'Please connect your GitHub account first.' });
+      return;
+    }
+
+    try {
+      const { owner, repo, branch, commitMessage } = req.body ?? {};
+      if (
+        typeof owner !== 'string' ||
+        typeof repo !== 'string' ||
+        typeof branch !== 'string'
+      ) {
+        res.status(400).json({ error: 'owner, repo, and branch are required.' });
+        return;
+      }
+
+      const saveResult = await saveReadmeToGitHub(session.accessToken, {
+        owner,
+        repo,
+        branch,
+        commitMessage: typeof commitMessage === 'string' ? commitMessage : undefined,
+      });
+
+      res.json(saveResult);
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error ? err.message : 'Failed to publish README.md to GitHub.';
       res.status(400).json({ error: msg });
     }
   });

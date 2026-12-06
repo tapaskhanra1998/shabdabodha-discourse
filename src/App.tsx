@@ -4,6 +4,8 @@ import {
   BookmarkCheck,
   BookOpen,
   Check,
+  ChevronDown,
+  ChevronUp,
   Download,
   Loader2,
   Pencil,
@@ -81,6 +83,7 @@ export function App() {
   );
   const [stageFeedback, setStageFeedback] = useState<string | null>(null);
   const [isGitHubModalOpen, setIsGitHubModalOpen] = useState(false);
+  const [showHowToUse, setShowHowToUse] = useState(true);
 
   useEffect(() => {
     try {
@@ -211,7 +214,7 @@ export function App() {
       developedBy: 'Tapas Khanra',
       guidance: 'Prof. Malhar Kulkarni',
       sourceDatasetNote:
-        'Extended from 226-sentence Shabdabodha reference corpus to hierarchical Mahavakya discourse cognition',
+        'Extended from the Shabdabodha sentence reference corpus to hierarchical Mahavakya discourse cognition',
       data: {
         ...item,
         id: recordId,
@@ -481,7 +484,7 @@ export function App() {
                 </h1>
                 <p className="text-sm text-slate-600 mt-1.5 leading-relaxed">
                   Synthesize multi-sentence Sanskrit discourse grounded in the
-                  226-sentence Śābdabodha corpus—producing{' '}
+                  Śābdabodha sentence corpus—producing{' '}
                   <span className="font-mono-notation text-xs text-slate-800">
                     sb_words
                   </span>
@@ -729,8 +732,62 @@ export function App() {
                 )}
               </div>
 
+              {/* Concise Usage Guideline */}
+              <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-3">
+                <button
+                  type="button"
+                  onClick={() => setShowHowToUse((v) => !v)}
+                  className="w-full flex items-center justify-between gap-2 text-left"
+                >
+                  <span className="text-xs font-semibold text-slate-900">
+                    How to Use (Quick Guide)
+                  </span>
+                  {showHowToUse ? (
+                    <ChevronUp className="w-4 h-4 text-slate-500 shrink-0" />
+                  ) : (
+                    <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
+                  )}
+                </button>
+                {showHowToUse && (
+                  <ol className="space-y-2 text-xs text-slate-600 leading-relaxed pt-2 border-t border-slate-100">
+                    <li>
+                      <strong className="text-slate-800">1. Input Discourse:</strong>{' '}
+                      Enter two or more Sanskrit sentences, pick a preset, or combine entries from{' '}
+                      <button
+                        type="button"
+                        onClick={() => setActiveSection('corpus')}
+                        className="text-blue-800 hover:underline font-medium"
+                      >
+                        Reference Corpus
+                      </button>
+                      .
+                    </li>
+                    <li>
+                      <strong className="text-slate-800">2. Configure &amp; Generate:</strong>{' '}
+                      Select Notation (<span className="font-mono-notation">[ &#123; () &#125; ]</span>{' '}
+                      or compact) and Nyāya/Vyākaraṇa rule mode, then click{' '}
+                      <strong className="text-slate-800">Generate Śābdabodha</strong>.
+                    </li>
+                    <li>
+                      <strong className="text-slate-800">3. Inspect &amp; Correct:</strong>{' '}
+                      Review <span className="font-mono-notation">sb_words</span>,{' '}
+                      <span className="font-mono-notation">sb_sentence</span>,{' '}
+                      <span className="font-mono-notation">sb_discourse</span>, and the Hierarchical
+                      Graph; click <strong className="text-slate-800">Correct All Data</strong> to
+                      edit any parse, head, or relation.
+                    </li>
+                    <li>
+                      <strong className="text-slate-800">4. Save to GitHub:</strong>{' '}
+                      Click <strong className="text-slate-800">Stage Corrected Record</strong>, then
+                      open <strong className="text-slate-800">Save to GitHub</strong> to commit
+                      records or publish <span className="font-mono-notation">README.md</span>.
+                    </li>
+                  </ol>
+                )}
+              </div>
+
               <div className="text-xs text-slate-500 leading-relaxed px-1">
-                Browse or combine sentences from the 226-entry dataset in{' '}
+                Browse or combine sentences from the reference dataset in{' '}
                 <button
                   type="button"
                   onClick={() => setActiveSection('corpus')}
@@ -794,7 +851,7 @@ export function App() {
                       </h2>
                       <p className="text-sm text-slate-600 leading-relaxed max-w-xl">
                         Click <strong>Generate Śābdabodha</strong> to analyze the Sanskrit
-                        sequence using dynamic examples from your 226-sentence dataset,
+                        sequence using dynamic examples from your reference dataset,
                         inspect the Pada <span className="font-mono-notation">()</span> &rarr;
                         Vākya <span className="font-mono-notation">{'{}'}</span> &rarr;
                         Mahāvākya <span className="font-mono-notation">[]</span> hierarchy,
@@ -1221,7 +1278,7 @@ export function App() {
                 <p className="text-sm text-slate-600 mt-1">
                   Customize the system prompt and annotated sentence-to-discourse few-shot
                   reference sent alongside automatically matched entries from the
-                  226-sentence reference dataset.
+                  sentence reference dataset.
                 </p>
               </div>
               <button

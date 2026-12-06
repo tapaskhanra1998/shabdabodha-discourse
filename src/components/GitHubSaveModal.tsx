@@ -3,6 +3,7 @@ import {
   AlertCircle,
   CheckCircle2,
   ExternalLink,
+  FileText,
   GitBranch,
   Loader2,
   LogOut,
@@ -252,6 +253,49 @@ export function GitHubSaveModal({
     }
   };
 
+  const [isPublishingReadme, setIsPublishingReadme] = useState(false);
+
+  const handlePublishReadme = async () => {
+    const parts = selectedRepoFull.trim().split('/');
+    if (parts.length !== 2 || !parts[0] || !parts[1]) {
+      setError('Select or enter a valid repository in owner/repo format.');
+      return;
+    }
+
+    setError(null);
+    setSaveResult(null);
+    setIsPublishingReadme(true);
+
+    try {
+      const res = await fetch('/api/github/save-readme', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+        },
+        body: JSON.stringify({
+          owner: parts[0],
+          repo: parts[1],
+          branch: branch.trim() || 'main',
+          commitMessage: 'Add README.md for Shabdabodha Discourse',
+        }),
+      });
+
+      const payload = (await res.json()) as GitHubSaveResponse & { error?: string };
+      if (!res.ok) {
+        throw new Error(payload.error || `Failed to publish README.md (${res.status})`);
+      }
+
+      setSaveResult(payload);
+    } catch (err: unknown) {
+      setError(
+        err instanceof Error ? err.message : 'Failed to publish README.md to GitHub.'
+      );
+    } finally {
+      setIsPublishingReadme(false);
+    }
+  };
+
   if (!isOpen) return null;
 
   return (
@@ -326,8 +370,8 @@ export function GitHubSaveModal({
                       GitHub Account Authorization Required
                     </div>
                     <p className="text-xs text-slate-600 mt-0.5">
-                      Connect via GitHub OAuth to commit corrected corpus records directly
-                      to your repository.
+                      Connect via GitHub OAuth to commit corrected corpus records or
+                      README.md directly to your repository.
                     </p>
                   </div>
                   <button
@@ -372,8 +416,7 @@ export function GitHubSaveModal({
               <div className="flex items-center gap-2 font-semibold">
                 <CheckCircle2 className="w-4 h-4 text-emerald-700" />
                 <span>
-                  Committed {saveResult.recordsCount} record(s) to {saveResult.repo} (
-                  {saveResult.branch})
+                  Committed {saveResult.filePath} to {saveResult.repo} ({saveResult.branch})
                 </span>
               </div>
               <div className="flex flex-wrap items-center gap-4 pt-1">
@@ -563,27 +606,43 @@ export function GitHubSaveModal({
           </div>
         </div>
 
-        <div className="px-6 py-4 border-t border-slate-200 bg-slate-50 flex items-center justify-end gap-3">
+        <div className="px-6 py-4 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-3">
           <button
             type="button"
-            onClick={onClose}
-            className="px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50"
+            onClick={handlePublishReadme}
+            disabled={!authStatus?.connected || isPublishingReadme || isSaving}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-800 bg-white border border-slate-200 rounded-md hover:bg-slate-100 disabled:opacity-50 transition-colors"
           >
-            Close
-          </button>
-          <button
-            type="button"
-            onClick={handleCommitToGitHub}
-            disabled={!authStatus?.connected || isSaving || recordsToSave.length === 0}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-blue-800 rounded-md hover:bg-blue-900 disabled:opacity-50 transition-colors"
-          >
-            {isSaving ? (
+            {isPublishingReadme ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
             ) : (
-              <Save className="w-3.5 h-3.5" />
+              <FileText className="w-3.5 h-3.5" />
             )}
-            <span>Commit to GitHub</span>
+            <span>Publish README.md</span>
           </button>
+
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50"
+            >
+              Close
+            </button>
+            <button
+              type="button"
+              onClick={handleCommitToGitHub}
+              disabled={!authStatus?.connected || isSaving || isPublishingReadme || recordsToSave.length === 0}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-blue-800 rounded-md hover:bg-blue-900 disabled:opacity-50 transition-colors"
+            >
+              {isSaving ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Save className="w-3.5 h-3.5" />
+              )}
+              <span>Commit Records</span>
+            </button>
+          </div>
         </div>
       </div>
     </div>

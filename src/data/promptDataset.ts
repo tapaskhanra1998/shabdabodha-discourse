@@ -92,7 +92,7 @@ export const DISCOURSE_PRESETS: DiscoursePreset[] = [
     subtitle: '3 sentences · कार्यकारण + आवश्यकतापरिणाम + समुच्चय',
     sentences: `यतः अवर्षत् ततः मयूरः नृत्यति।\nसः स्वपक्षाणि प्रसारयति।\nअपि च सर्वः जनः तत् पश्यति।`,
     notes:
-      'Combines item 107.1 from the 226-sentence reference dataset with subsequent discourse sentences resolving सः → मयूरः and तत् → मयूरनर्तनम्.',
+      'Combines item 107.1 from the sentence reference dataset with subsequent discourse sentences resolving सः → मयूरः and तत् → मयूरनर्तनम्.',
   },
   {
     id: 'student-library',

@@ -552,3 +552,80 @@ export async function saveRecordsToGitHub(
     repo: `${input.owner}/${input.repo}`,
   };
 }
+
+export async function saveReadmeToGitHub(
+  accessToken: string,
+  input: {
+    owner: string;
+    repo: string;
+    branch: string;
+    commitMessage?: string;
+  }
+): Promise<GitHubSaveResponse> {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+
+  validateRepoIdentifier(input.owner, 'repository owner');
+  validateRepoIdentifier(input.repo, 'repository name');
+  validateBranchName(input.branch);
+
+  const readmePath = path.resolve(process.cwd(), 'README.md');
+  if (!fs.existsSync(readmePath)) {
+    throw new Error('README.md was not found in the workspace.');
+  }
+  const readmeContent = fs.readFileSync(readmePath, 'utf-8');
+
+  const contentsUrl = `https://api.github.com/repos/${encodeURIComponent(input.owner)}/${encodeURIComponent(input.repo)}/contents/README.md`;
+
+  let existingSha: string | undefined;
+  const getRes = await fetch(`${contentsUrl}?ref=${encodeURIComponent(input.branch)}`, {
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      Accept: 'application/vnd.github+json',
+      'User-Agent': 'shabdabodha-discourse-app',
+    },
+  });
+
+  if (getRes.ok) {
+    const existingData = (await getRes.json()) as { sha?: string };
+    existingSha = existingData.sha;
+  } else if (getRes.status !== 404) {
+    const errText = await getRes.text();
+    throw new Error(`Unable to inspect README.md on GitHub (${getRes.status}): ${errText}`);
+  }
+
+  const putRes = await fetch(contentsUrl, {
+    method: 'PUT',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      Accept: 'application/vnd.github+json',
+      'Content-Type': 'application/json',
+      'User-Agent': 'shabdabodha-discourse-app',
+    },
+    body: JSON.stringify({
+      message: input.commitMessage?.trim() || 'Add README.md for Shabdabodha Discourse',
+      content: Buffer.from(readmeContent, 'utf-8').toString('base64'),
+      branch: input.branch,
+      ...(existingSha ? { sha: existingSha } : {}),
+    }),
+  });
+
+  if (!putRes.ok) {
+    const errBody = await putRes.text();
+    throw new Error(`GitHub README commit failed (${putRes.status}): ${errBody}`);
+  }
+
+  const putJson = (await putRes.json()) as {
+    content?: { html_url?: string; path?: string };
+    commit?: { html_url?: string };
+  };
+
+  return {
+    commitUrl: putJson.commit?.html_url || '',
+    htmlUrl: putJson.content?.html_url || '',
+    filePath: putJson.content?.path || 'README.md',
+    recordsCount: 1,
+    branch: input.branch,
+    repo: `${input.owner}/${input.repo}`,
+  };
+}
