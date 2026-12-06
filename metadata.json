@@ -1,0 +1,8 @@
+{
+  "name": "Shabdabodha Discourse",
+  "description": "Sanskrit discourse-level Shabdabodha generator connecting multiple sentences via Nyaya and Vyakarana verbal cognition rules.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

@@ -1,0 +1,19 @@
+@import "tailwindcss";
+
+@layer base {
+  body {
+    font-family: 'Plus Jakarta Sans', 'Noto Serif Devanagari', system-ui, -apple-system, sans-serif;
+  }
+
+  h1, h2, .font-display {
+    font-family: 'Fraunces', 'Noto Serif Devanagari', Georgia, serif;
+  }
+
+  .font-sanskrit {
+    font-family: 'Noto Serif Devanagari', 'Plus Jakarta Sans', serif;
+  }
+
+  .font-mono-notation {
+    font-family: 'IBM Plex Mono', 'Noto Serif Devanagari', monospace;
+  }
+}
