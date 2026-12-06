@@ -61,7 +61,7 @@ export function App() {
   );
   const [preferredView, setPreferredView] = useState<PreferredView>('auto');
   const [modelMode, setModelMode] = useState<ModelMode>('auto');
-  const [notationStyle, setNotationStyle] = useState<NotationStyle>('uoh');
+  const [notationStyle, setNotationStyle] = useState<NotationStyle>('hierarchical');
   const [capabilities, setCapabilities] = useState<ModelCapabilities | null>(null);
 
   const [isLoading, setIsLoading] = useState(false);
@@ -209,8 +209,9 @@ export function App() {
       recordId,
       createdAt: new Date().toISOString(),
       developedBy: 'Tapas Khanra',
+      guidance: 'Prof. Malhar Kulkarni',
       sourceDatasetNote:
-        'Extended from UoH 226-sentence Shabdabodha corpus to discourse-level verbal cognition',
+        'Extended from 226-sentence Shabdabodha reference corpus to hierarchical Mahavakya discourse cognition',
       data: {
         ...item,
         id: recordId,
@@ -243,7 +244,7 @@ export function App() {
     const lines: string[] = [
       '# Shabdabodha Discourse Analysis',
       '',
-      'Developed by Tapas Khanra',
+      'Developed by Tapas Khanra · Guidance: Prof. Malhar Kulkarni',
       `Model: ${result.modelUsed}`,
       `Notation Style: ${result.notationStyle || notationStyle}`,
       result.correction?.isEdited
@@ -253,12 +254,13 @@ export function App() {
       '## Input Discourse',
       result.inputText,
       '',
-      '## Section I: Sentence Level (Parsing, sb_words & sb_sentence)',
+      '## Section I: Sentence Level (Vākya {} · मुख्य-विशेष्यता)',
     ];
 
     for (const s of result.sentences) {
       lines.push(`### ${s.sentenceId}: ${s.sanskritText}`);
       if (s.englishTranslation) lines.push(`Translation: ${s.englishTranslation}`);
+      if (s.sentenceHead) lines.push(`Sentence Head (मुख्य-विशेष्यता): ${s.sentenceHead}`);
       if (s.morphologicalAnalysis) {
         lines.push('', 'Morphological Analysis:', s.morphologicalAnalysis);
       }
@@ -269,14 +271,14 @@ export function App() {
         lines.push('', 'Dependency Structure:', s.dependencyStructure);
       }
       lines.push('');
-      lines.push('Constituents (sb_words / WM):');
+      lines.push('Constituents (Pada () · sb_words):');
       for (const w of s.sbWords) {
         lines.push(
           `- ${w.wordId}: ${w.constituents} | ${w.sanskritMeaning} | ${w.englishMeaning}`
         );
       }
       lines.push('');
-      lines.push(`sb_sentence (SM): ${s.sbSentence}`);
+      lines.push(`sb_sentence (Vākya {}): ${s.sbSentence}`);
       if (s.sentenceMeaningEnglish) {
         lines.push(`Sentence meaning: ${s.sentenceMeaningEnglish}`);
       }
@@ -286,9 +288,12 @@ export function App() {
       lines.push('');
     }
 
-    lines.push('## Section II: Discourse Level (sb_discourse)');
+    lines.push('## Section II: Discourse Level (Mahāvākya [] · प्र-मुख्य-विशेष्यता)');
     lines.push(result.sbDiscourse);
-    if (result.discourseHead) lines.push(`Semantic Head: ${result.discourseHead}`);
+    if (result.discourseHead) lines.push(`Semantic Head (प्र-मुख्य-विशेष्यता): ${result.discourseHead}`);
+    if (result.superDiscourseHead) {
+      lines.push(`Super-Discourse Connector (प्र-प्र-मुख्य-विशेष्यता): ${result.superDiscourseHead}`);
+    }
     if (result.discourseSummaryEnglish) {
       lines.push(`English Summary: ${result.discourseSummaryEnglish}`);
     }
@@ -476,7 +481,7 @@ export function App() {
                 </h1>
                 <p className="text-sm text-slate-600 mt-1.5 leading-relaxed">
                   Synthesize multi-sentence Sanskrit discourse grounded in the
-                  226-sentence UoH Śābdabodha corpus—producing{' '}
+                  226-sentence Śābdabodha corpus—producing{' '}
                   <span className="font-mono-notation text-xs text-slate-800">
                     sb_words
                   </span>
@@ -538,8 +543,8 @@ export function App() {
                     <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-md">
                       {(
                         [
-                          { id: 'uoh', label: 'UoH Dataset (_प्रनि_..._वि)' },
-                          { id: 'nyaya-full', label: 'Full (-निष्ठप्रकारता-)' },
+                          { id: 'hierarchical', label: 'Hierarchical ([ { () } ])' },
+                          { id: 'compact', label: 'Compact (_प्रनि_..._वि)' },
                         ] as const
                       ).map((opt) => (
                         <button
@@ -789,7 +794,10 @@ export function App() {
                       </h2>
                       <p className="text-sm text-slate-600 leading-relaxed max-w-xl">
                         Click <strong>Generate Śābdabodha</strong> to analyze the Sanskrit
-                        sequence using dynamic examples from your 226-sentence UoH dataset,
+                        sequence using dynamic examples from your 226-sentence dataset,
+                        inspect the Pada <span className="font-mono-notation">()</span> &rarr;
+                        Vākya <span className="font-mono-notation">{'{}'}</span> &rarr;
+                        Mahāvākya <span className="font-mono-notation">[]</span> hierarchy,
                         correct any generated mapping inline, and commit verified records
                         to GitHub.
                       </p>
@@ -947,9 +955,9 @@ export function App() {
                           <span>Section II · Discourse Level</span>
                           <span aria-hidden="true">·</span>
                           <span>
-                            {result.notationStyle === 'nyaya-full'
-                              ? 'Full Navya-Nyāya Notation'
-                              : 'UoH Dataset Notation'}
+                            {result.notationStyle === 'compact'
+                              ? 'Compact (_प्रनि_..._वि) Notation'
+                              : 'Hierarchical Mahāvākya ([ {} () ])'}
                           </span>
                         </div>
                         <h2 className="font-display text-xl font-semibold text-slate-900 mt-1">
@@ -1023,10 +1031,10 @@ export function App() {
                           />
                         </div>
 
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                           <div>
                             <label className="block font-semibold text-slate-700 mb-1">
-                              Ultimate Semantic Head
+                              Mahāvākya Head (प्र-मुख्य-विशेष्यता)
                             </label>
                             <input
                               type="text"
@@ -1040,22 +1048,40 @@ export function App() {
                               className="w-full px-3 py-2 font-sanskrit bg-slate-50 border border-slate-200 rounded-md focus:outline-none focus:border-blue-700"
                             />
                           </div>
-                          <div className="sm:col-span-2">
+                          <div>
                             <label className="block font-semibold text-slate-700 mb-1">
-                              Cohesive English Rendering
+                              Super-Discourse Connector (प्र-प्र-मुख्य-विशेष्यता)
                             </label>
-                            <textarea
-                              rows={2}
-                              value={result.discourseSummaryEnglish}
+                            <input
+                              type="text"
+                              value={result.superDiscourseHead || ''}
                               onChange={(e) =>
                                 updateResult((prev) => ({
                                   ...prev,
-                                  discourseSummaryEnglish: e.target.value,
+                                  superDiscourseHead: e.target.value,
                                 }))
                               }
-                              className="w-full p-2 bg-slate-50 border border-slate-200 rounded-md focus:outline-none focus:border-blue-700"
+                              placeholder="Optional multi-Mahāvākya head"
+                              className="w-full px-3 py-2 font-sanskrit bg-slate-50 border border-slate-200 rounded-md focus:outline-none focus:border-blue-700"
                             />
                           </div>
+                        </div>
+
+                        <div>
+                          <label className="block font-semibold text-slate-700 mb-1">
+                            Cohesive English Rendering
+                          </label>
+                          <textarea
+                            rows={2}
+                            value={result.discourseSummaryEnglish}
+                            onChange={(e) =>
+                              updateResult((prev) => ({
+                                ...prev,
+                                discourseSummaryEnglish: e.target.value,
+                              }))
+                            }
+                            className="w-full p-2 bg-slate-50 border border-slate-200 rounded-md focus:outline-none focus:border-blue-700"
+                          />
                         </div>
 
                         <div>
@@ -1079,10 +1105,12 @@ export function App() {
                       <>
                         <BracketTreeViewer
                           expression={result.sbDiscourse}
-                          title="One-Line sb_discourse"
+                          title="One-Line Mahāvākya [ ] · sb_discourse"
+                          showTagSummary
                         />
 
                         {(result.discourseHead ||
+                          result.superDiscourseHead ||
                           result.discourseSummaryEnglish ||
                           result.discourseExplanation) && (
                           <div className="pt-4 border-t border-slate-200 space-y-4 text-sm">
@@ -1090,11 +1118,16 @@ export function App() {
                               {result.discourseHead && (
                                 <div>
                                   <div className="text-xs font-medium text-slate-500 mb-1">
-                                    Ultimate Semantic Head
+                                    Mahāvākya Head (प्र-मुख्य-विशेष्यता)
                                   </div>
                                   <div className="font-sanskrit font-medium text-slate-900">
                                     {result.discourseHead}
                                   </div>
+                                  {result.superDiscourseHead && (
+                                    <div className="text-xs font-sanskrit text-blue-800 mt-1">
+                                      प्र-प्र-मुख्य-विशेष्यता: {result.superDiscourseHead}
+                                    </div>
+                                  )}
                                 </div>
                               )}
                               {result.discourseSummaryEnglish && (
@@ -1122,11 +1155,13 @@ export function App() {
                     )}
                   </div>
 
-                  {/* Discourse Flow Diagram (Editable in Global Edit Mode) */}
+                  {/* Hierarchical Discourse Graph & Relations */}
                   <DiscourseFlowDiagram
                     sentences={result.sentences}
                     transitions={result.transitions}
                     discourseHead={result.discourseHead}
+                    superDiscourseHead={result.superDiscourseHead}
+                    discourseSummaryEnglish={result.discourseSummaryEnglish}
                     editMode={globalEditMode || editDiscourseSection}
                     onUpdateTransitions={handleTransitionsChange}
                   />
@@ -1186,7 +1221,7 @@ export function App() {
                 <p className="text-sm text-slate-600 mt-1">
                   Customize the system prompt and annotated sentence-to-discourse few-shot
                   reference sent alongside automatically matched entries from the
-                  226-sentence UoH dataset.
+                  226-sentence reference dataset.
                 </p>
               </div>
               <button
@@ -1242,18 +1277,67 @@ export function App() {
           <div className="max-w-3xl space-y-6">
             <div>
               <h1 className="font-display text-2xl font-semibold text-slate-900">
-                Discourse Joining Methodology
+                Hierarchical Tagging &amp; Discourse Methodology
               </h1>
               <p className="text-sm text-slate-600 mt-1">
-                Formal linguistic rules extending the 226-sentence UoH Śābdabodha dataset
-                into multi-sentence discourse synthesis.
+                Three-level Śābdabodha bracketing and headedness model extending
+                sentence-level analysis into multi-sentence Mahāvākya discourse.
               </p>
             </div>
 
             <div className="bg-white border border-slate-200 rounded-lg divide-y divide-slate-200">
+              <div className="p-6 space-y-3">
+                <h2 className="text-base font-semibold text-slate-900">
+                  01. Three-Level Bracketing &amp; Headedness Tags
+                </h2>
+                <div className="text-xs font-mono-notation bg-slate-50 border border-slate-200 rounded p-3 space-y-1 text-slate-800">
+                  <div>Sentence (Vākya): {'{(R1 + T1) + (R2 + T2) + (R3 + T3)}'}</div>
+                  <div>
+                    Discourse (Mahāvākya): [{'{(R1 + T1) + ...}'} + {'{(R1 + T1) + ...}'} +{' '}
+                    {'{(R1 + T1) + ...}'}]
+                  </div>
+                </div>
+                <ul className="text-sm text-slate-600 space-y-2 leading-relaxed">
+                  <li>
+                    <strong className="text-slate-900">
+                      1. Pada (P) = <span className="font-mono-notation">()</span> ·{' '}
+                      <span className="font-sanskrit">निष्ठ-विशेष्यता</span>:
+                    </strong>{' '}
+                    Each <span className="font-sanskrit">निष्ठ-विशेष्यता</span> tag is
+                    preceded by or associated with a{' '}
+                    <span className="font-sanskrit">निष्ठ-प्रकारता</span> tag at the Pada
+                    level, except the finite verbal element.
+                  </li>
+                  <li>
+                    <strong className="text-slate-900">
+                      2. Vākya (V) = <span className="font-mono-notation">{'{}'}</span> ·{' '}
+                      <span className="font-sanskrit">मुख्य-विशेष्यता</span>:
+                    </strong>{' '}
+                    Never modified or followed by{' '}
+                    <span className="font-sanskrit">निष्ठ-प्रकारता</span> within{' '}
+                    <span className="font-mono-notation">{'{}'}</span>. Comprises multiple{' '}
+                    <span className="font-sanskrit">निष्ठ-विशेष्यता</span> tags; searching
+                    for <span className="font-sanskrit">मुख्य-विशेष्यता</span> counts the
+                    sentences in the discourse.
+                  </li>
+                  <li>
+                    <strong className="text-slate-900">
+                      3. Mahāvākya (MV) = <span className="font-mono-notation">[]</span> ·{' '}
+                      <span className="font-sanskrit">प्र-मुख्य-विशेष्यता</span>:
+                    </strong>{' '}
+                    Never modified or followed by{' '}
+                    <span className="font-sanskrit">निष्ठ-प्रकारता</span> within{' '}
+                    <span className="font-mono-notation">[]</span>. Connects all{' '}
+                    <span className="font-sanskrit">मुख्य-विशेष्यता</span> heads across the
+                    discourse (and higher-level Mahāvākyas can connect via{' '}
+                    <span className="font-sanskrit">प्र-प्र-मुख्य-विशेष्यता</span>).
+                  </li>
+                </ul>
+              </div>
+
               <div className="p-6 space-y-2">
                 <h2 className="text-base font-semibold text-slate-900">
-                  01. Pronominal Co-Reference (Nyāya View)
+                  02. Pronominal Co-Reference (Nyāya View)
                 </h2>
                 <p className="text-sm text-slate-600 leading-relaxed">
                   When the subsequent sentence contains a pronominal co-reference (such as{' '}
@@ -1268,44 +1352,28 @@ export function App() {
 
               <div className="p-6 space-y-2">
                 <h2 className="text-base font-semibold text-slate-900">
-                  02. Action Co-Reference (Vyākaraṇa View)
+                  03. Action Co-Reference &amp; Consequent Synthesis (Vyākaraṇa View)
                 </h2>
                 <p className="text-sm text-slate-600 leading-relaxed">
                   When a discourse marker or adverbial (such as{' '}
                   <span className="font-sanskrit font-medium text-slate-900">ततः</span> or{' '}
                   <span className="font-sanskrit font-medium text-slate-900">तदर्थम्</span>)
-                  refers back to the verbal action denoted in the prior sentence, the
-                  Vyākaraṇa view treats the verb (आख्यातार्थ-व्यापार) as head and embeds that
-                  prior action as qualifier to the subsequent co-reference.
-                </p>
-              </div>
-
-              <div className="p-6 space-y-2">
-                <h2 className="text-base font-semibold text-slate-900">
-                  03. Consequent Action &amp; UoH Discourse Wrappers
-                </h2>
-                <p className="text-sm text-slate-600 leading-relaxed">
-                  When sentences express sequential, conditional, causal, or coordinated
-                  events, Vyākaraṇa verbal heads are linked via UoH discourse wrappers (such
-                  as{' '}
-                  <span className="font-sanskrit font-medium text-slate-900">
-                    समुच्चयविशिष्ट_
-                  </span>
+                  refers back to the prior verbal action, or expresses a consequent event,
+                  the Vyākaraṇa verbal heads (
+                  <span className="font-sanskrit">मुख्य-विशेष्यता</span>) are linked via
+                  explicit discourse connectives (
+                  <span className="font-sanskrit font-medium text-slate-900">समुच्चय</span>
                   ,{' '}
-                  <span className="font-sanskrit font-medium text-slate-900">
-                    अनन्तरकालविशिष्ट_
-                  </span>
+                  <span className="font-sanskrit font-medium text-slate-900">आनन्तर्य</span>
                   ,{' '}
+                  <span className="font-sanskrit font-medium text-slate-900">प्रयोजन</span>
+                  ,{' '}
+                  <span className="font-sanskrit font-medium text-slate-900">कार्यकारण</span>
+                  ) under one ultimate{' '}
                   <span className="font-sanskrit font-medium text-slate-900">
-                    कार्यकारणविशिष्ट_
+                    प्र-मुख्य-विशेष्यता
                   </span>
-                  , and{' '}
-                  <span className="font-sanskrit font-medium text-slate-900">
-                    आवश्यकतापरिणामविशिष्ट_
-                  </span>
-                  ) into a single one-line{' '}
-                  <span className="font-mono-notation text-xs">sb_discourse</span> with one
-                  ultimate semantic head.
+                  .
                 </p>
               </div>
             </div>
@@ -1320,7 +1388,7 @@ export function App() {
             Shabdabodha Discourse · Computational Sanskrit Verbal Cognition Workbench
           </span>
           <span className="font-medium text-slate-700">
-            Developed by Tapas Khanra
+            Developed by Tapas Khanra · Guidance: Prof. Malhar Kulkarni
           </span>
         </div>
       </footer>

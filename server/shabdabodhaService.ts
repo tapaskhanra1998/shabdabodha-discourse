@@ -261,9 +261,9 @@ function buildPromptText(
       : `Prioritize the ${preferredView} shabdabodha convention where applicable while preserving discourse co-reference rules.`;
 
   const notationGuidance =
-    notationStyle === 'uoh'
-      ? 'Use the UoH compact Śābdabodha convention from the 226-sentence Sentence Dataset (_प्रनि_, _वि, प्रकृ_..._प्रनि_त्यर्थ_..._वि, प्रपु_एव_प्रनि_कर्तृ_वि, and outer wrappers like समुच्चयविशिष्ट_, अनन्तरकालविशिष्ट_, आवश्यकतापरिणामविशिष्ट_, कार्यकारणविशिष्ट_, विरोधविशिष्ट_, विकल्पविशिष्ट_ for sb_discourse).'
-      : 'Use the full Navya-Nyāya Śābdabodha convention (-निष्ठ-प्रकारता-निरूपित-...-निष्ठ-विशेष्यता) for WM, sb_sentence, and sb_discourse.';
+    notationStyle === 'compact'
+      ? 'Use the compact dataset notation (_प्रनि_, _वि, प्रकृ_..._प्रनि_त्यर्थ_..._वि, प्रपु_एव_प्रनि_कर्तृ_वि) inside Pada () units, while marking Vākya {} sentence heads with मुख्य-विशेष्यता and Mahāvākya [] discourse head with प्र-मुख्य-विशेष्यता.'
+      : 'Use the 3-level Hierarchical Tagging Specification: Tags = निष्ठ-प्रकारता, निष्ठ-विशेष्यता, मुख्य-विशेष्यता, प्र-मुख्य-विशेष्यता (and प्र-प्र-मुख्य-विशेष्यता if super-discourse). Format Pada P = (...), Vākya V = {...} where मुख्य-विशेष्यता is never modified or followed by निष्ठ-प्रकारता within {}, and Mahāvākya MV = [...] where प्र-मुख्य-विशेष्यता is never modified or followed by निष्ठ-प्रकारता within []. Each sentence must contain exactly one मुख्य-विशेष्यता tag so counting मुख्य-विशेष्यता in sb_discourse equals the sentence count.';
 
   const retrievedEntries = selectRelevantDatasetExamples(sanskritInput, 4);
   const retrievedCorpusContext = retrievedEntries
@@ -282,13 +282,13 @@ Sentence-Level Mapping (SM): ${entry.sentenceMapping}`
 View Guidance: ${viewGuidance}
 Notation Style: ${notationGuidance}
 
-Matched Entries from the 226-Sentence UoH Reference Dataset:
+Matched Entries from the 226-Sentence Reference Dataset:
 ${retrievedCorpusContext}
 
 Reference Annotated Discourse Example (Sentence Level & Section II Discourse Level):
 ${fewShotExample}
 
-Now analyze the following Sanskrit sentences at the word level (sb_words + parsing), sentence level (sb_sentence + explanation), and discourse level (sb_discourse):
+Now analyze the following Sanskrit sentences at the Pada level (sb_words = ()), Vākya level (sb_sentence = {}), and Mahāvākya discourse level (sb_discourse = []):
 ${sanskritInput}`;
 }
 
@@ -297,13 +297,17 @@ const RESPONSE_SCHEMA = {
   properties: {
     sentences: {
       type: Type.ARRAY,
-      description: 'Per-sentence parsing, sb_words, sb_sentence verbal cognition, and explanation.',
+      description: 'Per-sentence parsing, Pada () sb_words, Vākya {} sb_sentence with मुख्य-विशेष्यता, and explanation.',
       items: {
         type: Type.OBJECT,
         properties: {
           sentenceId: { type: Type.STRING, description: 'e.g. S1, S2, S3' },
           sanskritText: { type: Type.STRING },
           englishTranslation: { type: Type.STRING },
+          sentenceHead: {
+            type: Type.STRING,
+            description: 'The Vākya-level head (मुख्य-विशेष्यता) of this sentence, e.g. गमन-मुख्य-विशेष्यता.',
+          },
           morphologicalAnalysis: {
             type: Type.STRING,
             description: 'Concise morphological breakdown per word (base form, gender/number/case or root/tense/person/voice).',
@@ -326,7 +330,7 @@ const RESPONSE_SCHEMA = {
                 constituents: { type: Type.STRING, description: 'e.g. राम + सु' },
                 sanskritMeaning: {
                   type: Type.STRING,
-                  description: 'WM notation in Sanskrit matching the selected notation style.',
+                  description: 'Pada () WM notation using निष्ठ-प्रकारता and निष्ठ-विशेष्यता.',
                 },
                 englishMeaning: { type: Type.STRING },
                 grammaticalRole: { type: Type.STRING, description: 'e.g. कर्ता, कर्म, क्रिया, अव्यय' },
@@ -336,18 +340,19 @@ const RESPONSE_SCHEMA = {
           },
           sbSentence: {
             type: Type.STRING,
-            description: 'Complete sentence-level Sanskrit shabdabodha expression (SM).',
+            description: 'Complete Vākya {} sentence-level Sanskrit shabdabodha ending in मुख्य-विशेष्यता.',
           },
           sentenceMeaningEnglish: { type: Type.STRING },
           explanation: {
             type: Type.STRING,
-            description: 'Clear linguistic explanation of the sentence-level SM structure.',
+            description: 'Clear linguistic explanation of the sentence-level Vākya structure.',
           },
         },
         required: [
           'sentenceId',
           'sanskritText',
           'englishTranslation',
+          'sentenceHead',
           'sbWords',
           'sbSentence',
           'sentenceMeaningEnglish',
@@ -356,7 +361,7 @@ const RESPONSE_SCHEMA = {
     },
     transitions: {
       type: Type.ARRAY,
-      description: 'Discourse connections joining consecutive sentences.',
+      description: 'Discourse relations connecting Vākya {} blocks inside Mahāvākya [].',
       items: {
         type: Type.OBJECT,
         properties: {
@@ -390,11 +395,15 @@ const RESPONSE_SCHEMA = {
     sbDiscourse: {
       type: Type.STRING,
       description:
-        'A single one-line unified Sanskrit shabdabodha connecting all sentences with one ultimate semantic head.',
+        'A single one-line Mahāvākya [] Sanskrit shabdabodha connecting all Vākya {} expressions (each containing मुख्य-विशेष्यता) under one प्र-मुख्य-विशेष्यता.',
     },
     discourseHead: {
       type: Type.STRING,
-      description: 'The ultimate semantic head (मुख्यविशेष्य) of sb_discourse in Sanskrit and English.',
+      description: 'The ultimate Mahāvākya semantic head (प्र-मुख्य-विशेष्यता) in Sanskrit and English.',
+    },
+    superDiscourseHead: {
+      type: Type.STRING,
+      description: 'Optional higher-level Mahāvākya connector (प्र-प्र-मुख्य-विशेष्यता) if connecting multiple Mahāvākya blocks.',
     },
     discourseSummaryEnglish: {
       type: Type.STRING,
@@ -402,7 +411,7 @@ const RESPONSE_SCHEMA = {
     },
     discourseExplanation: {
       type: Type.STRING,
-      description: 'Explanation of how co-references and discourse wrappers unify all sentences into one semantic head.',
+      description: 'Explanation of how co-references and discourse relations unify the मुख्य-विशेष्यता heads under प्र-मुख्य-विशेष्यता.',
     },
   },
   required: [
@@ -700,7 +709,7 @@ async function invokeBaseGeminiModel(
     contents: userPrompt,
     config: {
       systemInstruction:
-        'You are a foremost scholar in Sanskrit Śābdabodha (UoH Computational Śābdabodha, Navya-Nyāya, and Pāṇinian Vyākaraṇa verbal cognition) and discourse analysis. Follow the matched entries from the 226-sentence reference dataset and the selected notation style, resolve all co-references across sentences, join consecutive sentences using accurate discourse relations and wrappers, and output valid JSON matching the schema.',
+        'You are a foremost scholar in Sanskrit Śābdabodha (Computational Śābdabodha, Navya-Nyāya, and Pāṇinian Vyākaraṇa verbal cognition) and discourse analysis. Strictly follow the 3-level bracketing and tagging model: Pada () with निष्ठ-प्रकारता and निष्ठ-विशेष्यता, Vākya {} with exactly one मुख्य-विशेष्यता per sentence, and Mahāvākya [] with प्र-मुख्य-विशेष्यता (or प्र-प्र-मुख्य-विशेष्यता for higher-level units). Resolve all co-references across sentences, join consecutive sentences using accurate discourse relations, and output valid JSON matching the schema.',
       responseMimeType: 'application/json',
       responseSchema: RESPONSE_SCHEMA,
     },
@@ -730,6 +739,7 @@ async function invokeBaseGeminiModel(
       : [],
     sbDiscourse: parsed.sbDiscourse || '',
     discourseHead: parsed.discourseHead || '',
+    superDiscourseHead: parsed.superDiscourseHead || '',
     discourseSummaryEnglish: parsed.discourseSummaryEnglish || '',
     discourseExplanation: parsed.discourseExplanation || '',
   };
@@ -756,7 +766,8 @@ export async function generateDiscourseShabdabodha(
   const fewShotExample = (req.fewShotExample || FEW_SHOT_REFERENCE_EXAMPLE).trim();
   const preferredView = req.preferredView || 'auto';
   const modelMode = req.modelMode || 'auto';
-  const notationStyle: NotationStyle = req.notationStyle === 'nyaya-full' ? 'nyaya-full' : 'uoh';
+  const notationStyle: NotationStyle =
+    req.notationStyle === 'compact' ? 'compact' : 'hierarchical';
 
   const cfg = detectModelConfig();
   const hasTuned = Boolean(cfg.endpointOrModel || cfg.fullUrl);

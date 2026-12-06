@@ -79,7 +79,7 @@ export function SentenceCard({
                 className="w-full px-2.5 py-1.5 text-xs font-mono-notation bg-slate-50 border border-slate-200 rounded focus:outline-none focus:border-blue-700"
               />
             </div>
-            <div className="sm:col-span-5">
+            <div className="sm:col-span-4">
               <label className="block text-[11px] font-medium text-slate-500 mb-1">
                 Sanskrit Sentence
               </label>
@@ -90,7 +90,19 @@ export function SentenceCard({
                 className="w-full px-2.5 py-1.5 text-sm font-sanskrit bg-slate-50 border border-slate-200 rounded focus:outline-none focus:border-blue-700"
               />
             </div>
-            <div className="sm:col-span-5">
+            <div className="sm:col-span-3">
+              <label className="block text-[11px] font-medium text-slate-500 mb-1">
+                Vākya Head (मुख्य-विशेष्यता)
+              </label>
+              <input
+                type="text"
+                value={sentence.sentenceHead || ''}
+                onChange={(e) => updateField('sentenceHead', e.target.value)}
+                placeholder="e.g. गमन-मुख्य-विशेष्यता"
+                className="w-full px-2.5 py-1.5 text-xs font-sanskrit bg-slate-50 border border-slate-200 rounded focus:outline-none focus:border-blue-700"
+              />
+            </div>
+            <div className="sm:col-span-3">
               <label className="block text-[11px] font-medium text-slate-500 mb-1">
                 English Translation
               </label>
@@ -110,6 +122,11 @@ export function SentenceCard({
             <h4 className="font-sanskrit text-lg font-medium text-slate-900">
               {sentence.sanskritText}
             </h4>
+            {sentence.sentenceHead && (
+              <span className="font-sanskrit text-xs text-slate-700 border border-slate-200 bg-slate-50 px-2 py-0.5 rounded shrink-0">
+                {sentence.sentenceHead}
+              </span>
+            )}
             {sentence.englishTranslation && (
               <span className="text-sm text-slate-600 sm:ml-auto">
                 {sentence.englishTranslation}
@@ -214,12 +231,12 @@ export function SentenceCard({
         </div>
       )}
 
-      {/* Word Constituents (sb_words / WM) */}
+      {/* Word Constituents (sb_words / Pada ()) */}
       {(isEditing || sentence.sbWords.length > 0) && (
         <div className="space-y-2">
           <div className="flex items-center justify-between">
             <div className="text-xs font-semibold text-slate-700">
-              Word-Level Mapping (WM · sb_words)
+              Pada Level Constituents (P = ( ) · निष्ठ-प्रकारता / निष्ठ-विशेष्यता)
             </div>
             {isEditing && (
               <button
@@ -238,9 +255,9 @@ export function SentenceCard({
               <thead>
                 <tr className="border-b border-slate-200 text-slate-500 font-medium">
                   <th className="py-2 pr-3 whitespace-nowrap">ID</th>
-                  <th className="py-2 pr-3 whitespace-nowrap">Constituents (sb_words)</th>
+                  <th className="py-2 pr-3 whitespace-nowrap">Constituents (R + T)</th>
                   {isEditing && <th className="py-2 pr-3 whitespace-nowrap">Role</th>}
-                  <th className="py-2 pr-3">Meaning Construction (Sanskrit WM)</th>
+                  <th className="py-2 pr-3">Pada Mapping (Sanskrit WM)</th>
                   <th className="py-2">English Meaning</th>
                   {isEditing && <th className="py-2 pl-2" />}
                 </tr>
@@ -342,12 +359,12 @@ export function SentenceCard({
         </div>
       )}
 
-      {/* Sentence-Level Mapping (SM / sb_sentence) */}
+      {/* Sentence-Level Mapping (Vākya {} / sb_sentence) */}
       {isEditing ? (
         <div className="space-y-3 pt-2 border-t border-slate-200">
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">
-              sb_sentence (Sentence-Level Mapping / SM)
+              Vākya {'{}'} sb_sentence (मुख्य-विशेष्यता)
             </label>
             <textarea
               rows={3}
@@ -386,7 +403,7 @@ export function SentenceCard({
           {sentence.sbSentence && (
             <BracketTreeViewer
               expression={sentence.sbSentence}
-              title={`sb_sentence / SM (${sentence.sentenceId})`}
+              title={`Vākya { } · sb_sentence (${sentence.sentenceId})`}
             />
           )}
 

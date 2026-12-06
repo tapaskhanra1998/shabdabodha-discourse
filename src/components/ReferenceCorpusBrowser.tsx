@@ -118,7 +118,7 @@ export function ReferenceCorpusBrowser({
           </h1>
           <p className="text-sm text-slate-600 mt-1">
             Load a curated multi-sentence discourse sequence, or select any two or more
-            entries from the 226-sentence UoH Śābdabodha reference dataset below to
+            entries from the 226-sentence Śābdabodha reference dataset below to
             synthesize a new discourse-level cognition.
           </p>
         </div>
@@ -159,7 +159,7 @@ export function ReferenceCorpusBrowser({
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <h2 className="font-display text-xl font-semibold text-slate-900">
-              UoH Sentence Reference Dataset ({data?.totalCount ?? '226'} Entries)
+              Sentence Reference Dataset ({data?.totalCount ?? '226'} Entries)
             </h2>
             <p className="text-xs text-slate-600 mt-1">
               Annotated WM, SM, morphological parsing, and structural explanations used as
@@ -225,7 +225,7 @@ export function ReferenceCorpusBrowser({
         {loading && (
           <div className="bg-white border border-slate-200 rounded-lg p-8 flex items-center gap-3 text-sm text-slate-600">
             <Loader2 className="w-4 h-4 animate-spin text-blue-800" />
-            <span>Parsing UoH sentence reference corpus...</span>
+            <span>Parsing sentence reference corpus...</span>
           </div>
         )}
 

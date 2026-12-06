@@ -106,7 +106,7 @@ async function startServer() {
           preferredView === 'Nyaya' || preferredView === 'Vyakarana' ? preferredView : 'auto',
         modelMode:
           modelMode === 'tuned' || modelMode === 'base' ? modelMode : 'auto',
-        notationStyle: notationStyle === 'nyaya-full' ? 'nyaya-full' : 'uoh',
+        notationStyle: notationStyle === 'compact' ? 'compact' : 'hierarchical',
       });
 
       res.json(result);

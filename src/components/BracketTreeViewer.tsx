@@ -1,15 +1,17 @@
 import { useMemo, useState } from 'react';
 import { Check, Copy, GitBranch, AlignLeft } from 'lucide-react';
+import { analyzeTagHierarchy } from '../utils/tagHierarchy';
 
 interface BracketTreeViewerProps {
   expression: string;
   title?: string;
+  showTagSummary?: boolean;
 }
 
 interface FormattedLine {
   depth: number;
   text: string;
-  isConnector: boolean;
+  level: 'mahavakya' | 'vakya' | 'pada' | 'connector';
 }
 
 function formatBracketExpression(raw: string): FormattedLine[] {
@@ -19,32 +21,50 @@ function formatBracketExpression(raw: string): FormattedLine[] {
   const lines: FormattedLine[] = [];
   let depth = 0;
   let buffer = '';
+  let currentLevel: FormattedLine['level'] = 'pada';
+
+  const detectLevel = (text: string): FormattedLine['level'] => {
+    if (
+      /^\+?\s*\((समुच्चय|प्रयोजन|आनन्तर्य|कारण|हेतु|कार्यकारण|आवश्यकतापरिणाम|विरोध|विकल्प)/.test(
+        text
+      ) ||
+      /प्र-प्र-मुख्य-?विशेष्यता|प्र-मुख्य-?विशेष्यता/.test(text)
+    ) {
+      return 'connector';
+    }
+    if (text.startsWith('[') || text.includes('प्र-मुख्य-विशेष्यता')) return 'mahavakya';
+    if (text.startsWith('{') || text.includes('मुख्य-विशेष्यता')) return 'vakya';
+    return 'pada';
+  };
 
   const flush = () => {
     const trimmed = buffer.trim();
     if (trimmed) {
-      const isConnector =
-        /\((समुच्चय|प्रयोजन|आनन्तर्य|कारण|हेतु)\)/.test(trimmed) ||
-        /^-\s*निष्ठप्रकारतानिरूपित/.test(trimmed);
-      lines.push({ depth, text: trimmed, isConnector });
+      lines.push({
+        depth,
+        text: trimmed,
+        level: detectLevel(trimmed) || currentLevel,
+      });
     }
     buffer = '';
   };
 
   for (let i = 0; i < input.length; i++) {
     const ch = input[i];
-    if (ch === '[' || ch === '(') {
+    if (ch === '[' || ch === '{' || ch === '(') {
       flush();
       buffer += ch;
+      currentLevel = ch === '[' ? 'mahavakya' : ch === '{' ? 'vakya' : 'pada';
       depth += 1;
-    } else if (ch === ']' || ch === ')') {
+    } else if (ch === ']' || ch === '}' || ch === ')') {
       buffer += ch;
-      // Include immediate trailing relation suffix like -निष्ठविशेष्यता if present
       const rest = input.slice(i + 1);
-      const suffixMatch = rest.match(/^(-(?:निष्ठ)?(?:प्रकारतानिरूपित|विशेष्यता|प्रकारता)(?:-\((?:समुच्चय|प्रयोजन|आनन्तर्य|कारण|हेतु)\)-?)?)/);
+      const suffixMatch = rest.match(
+        /^(-(?:प्र-प्र-मुख्य-?विशेष्यता|प्र-मुख्य-?विशेष्यता|मुख्य-?विशेष्यता|(?:निष्ठ-?)?(?:प्रकारता-?निरूपित|विशेष्यता|प्रकारता)))+/
+      );
       if (suffixMatch) {
-        buffer += suffixMatch[1];
-        i += suffixMatch[1].length;
+        buffer += suffixMatch[0];
+        i += suffixMatch[0].length;
       }
       flush();
       depth = Math.max(0, depth - 1);
@@ -57,11 +77,16 @@ function formatBracketExpression(raw: string): FormattedLine[] {
   return lines;
 }
 
-export function BracketTreeViewer({ expression, title }: BracketTreeViewerProps) {
+export function BracketTreeViewer({
+  expression,
+  title,
+  showTagSummary = false,
+}: BracketTreeViewerProps) {
   const [viewMode, setViewMode] = useState<'one-line' | 'tree'>('one-line');
   const [copied, setCopied] = useState(false);
 
   const lines = useMemo(() => formatBracketExpression(expression), [expression]);
+  const tagStats = useMemo(() => analyzeTagHierarchy(expression), [expression]);
 
   const handleCopy = async () => {
     try {
@@ -126,6 +151,56 @@ export function BracketTreeViewer({ expression, title }: BracketTreeViewerProps)
         </div>
       </div>
 
+      {showTagSummary && (
+        <div className="px-4 py-2 border-b border-slate-200 bg-slate-50/40 flex flex-wrap items-center gap-x-5 gap-y-1 text-[11px] text-slate-600">
+          <span>
+            <span className="font-sanskrit font-semibold text-blue-900">
+              प्र-मुख्य-विशेष्यता
+            </span>{' '}
+            <span className="font-mono-notation text-slate-500">([]):</span>{' '}
+            <strong className="tabular-nums text-slate-900">
+              {tagStats.praMukhyaVisheshyata}
+            </strong>
+          </span>
+          <span>
+            <span className="font-sanskrit font-semibold text-slate-900">
+              मुख्य-विशेष्यता
+            </span>{' '}
+            <span className="font-mono-notation text-slate-500">({'{ }'} · Sentences):</span>{' '}
+            <strong className="tabular-nums text-slate-900">
+              {tagStats.mukhyaVisheshyata}
+            </strong>
+          </span>
+          <span>
+            <span className="font-sanskrit font-medium text-slate-800">
+              निष्ठ-विशेष्यता
+            </span>{' '}
+            <span className="font-mono-notation text-slate-500">(()):</span>{' '}
+            <strong className="tabular-nums text-slate-900">
+              {tagStats.nishthaVisheshyata}
+            </strong>
+          </span>
+          <span>
+            <span className="font-sanskrit font-medium text-slate-800">
+              निष्ठ-प्रकारता:
+            </span>{' '}
+            <strong className="tabular-nums text-slate-900">
+              {tagStats.nishthaPrakarata}
+            </strong>
+          </span>
+          {tagStats.praPraMukhyaVisheshyata > 0 && (
+            <span>
+              <span className="font-sanskrit font-semibold text-blue-900">
+                प्र-प्र-मुख्य-विशेष्यता:
+              </span>{' '}
+              <strong className="tabular-nums text-slate-900">
+                {tagStats.praPraMukhyaVisheshyata}
+              </strong>
+            </span>
+          )}
+        </div>
+      )}
+
       {viewMode === 'one-line' ? (
         <div className="p-4 overflow-x-auto">
           <p className="font-mono-notation text-[13px] leading-relaxed text-slate-900 break-words">
@@ -137,11 +212,13 @@ export function BracketTreeViewer({ expression, title }: BracketTreeViewerProps)
           {lines.map((line, index) => (
             <div
               key={index}
-              style={{ paddingLeft: `${Math.min(line.depth, 8) * 16}px` }}
+              style={{ paddingLeft: `${Math.min(line.depth, 9) * 16}px` }}
               className={`font-mono-notation text-[12.5px] leading-relaxed py-0.5 ${
-                line.isConnector
+                line.level === 'connector' || line.level === 'mahavakya'
                   ? 'text-blue-800 font-medium'
-                  : 'text-slate-800'
+                  : line.level === 'vakya'
+                    ? 'text-slate-900 font-semibold'
+                    : 'text-slate-700'
               }`}
             >
               <span className="text-slate-300 select-none mr-2">

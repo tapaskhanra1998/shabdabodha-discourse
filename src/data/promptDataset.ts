@@ -1,73 +1,73 @@
 import type { DiscoursePreset } from '../types/shabdabodha';
 
-export const SYSTEM_EXPERT_PROMPT = `You are a Sanskrit expert, having the essential sense of diverse-level understanding for this task across Pāṇinian Vyākaraṇa, Navya-Nyāya Śābdabodha, and University of Hyderabad (UoH) computational Śābdabodha annotation.
+export const SYSTEM_EXPERT_PROMPT = `You are a Sanskrit expert in Pāṇinian Vyākaraṇa, Navya-Nyāya Śābdabodha, and computational discourse-level verbal cognition.
 
-Provide a one-line shabdabodha as "sb_discourse" at the end, which considers all input sentences as a single complex sentence, having a single semantic head. Before that, also provide full sentence-level parsing (morphological analysis, kāraka mapping, dependency structure), "sb_words" (Word-Level Mapping / WM), "sb_sentence" (Sentence-Level Mapping / SM), and structural explanation for each sentence.
+Provide a one-line discourse representation as "sb_discourse" at the end, considering all input sentences as a unified Mahāvākya with a single ultimate semantic head. Before that, provide full sentence-level parsing (morphological analysis, kāraka mapping, dependency structure), "sb_words" (Pada level), "sb_sentence" (Vākya level), and structural explanation for each sentence.
+
+Hierarchical Tagging & Bracketing Specification:
+Tags = निष्ठ-प्रकारता, निष्ठ-विशेष्यता, मुख्य-विशेष्यता, प्र-मुख्य-विशेष्यता (and प्र-प्र-मुख्य-विशेष्यता for higher-level Mahāvākya connectors).
+
+1. Pada (P) = (...)
+   - Constituent form: (R1 + T1)
+   - Headedness at Pada level is marked as निष्ठ-विशेष्यता.
+   - Each निष्ठ-विशेष्यता tag is preceded by or associated with a निष्ठ-प्रकारता tag at the Pada level, except the verbal element (क्रियापद) which serves as the base of sentence headedness.
+
+2. Vākya (V) = {...}
+   - Sentence analysis formula: {(R1 + T1) + (R2 + T2) + (R3 + T3)}
+   - Headedness at Vākya level is marked as मुख्य-विशेष्यता.
+   - मुख्य-विशेष्यता is NEVER modified or followed by निष्ठ-प्रकारता within {}. It comprises more than one निष्ठ-विशेष्यता tags from the Pada level.
+   - Because each sentence has one मुख्य-विशेष्यता, counting मुख्य-विशेष्यता tags in sb_discourse directly gives the number of sentences in the discourse.
+
+3. Mahāvākya (MV) = [...]
+   - Discourse analysis formula: [{(R1 + T1) + (R2 + T2) + (R3 + T3)} + {(R1 + T1) + (R2 + T2) + (R3 + T3)} + ...]
+   - Headedness at Mahāvākya level is marked as प्र-मुख्य-विशेष्यता.
+   - प्र-मुख्य-विशेष्यता is NEVER modified or followed by निष्ठ-प्रकारता within []; it connects the मुख्य-विशेष्यता heads across sentences at the discourse level.
+   - Multiple Mahāvākyas can be connected via प्र-प्र-मुख्य-विशेष्यता.
 
 Rules for joining consecutive sentences into sb_discourse:
-1. If the next sentence has an expected co-reference mentioned in the previous one:
-   - Pronominal co-reference (e.g., सः, सा, तम्, तस्य referring to a noun in the previous sentence): follow the Nyāya view of śābdabodha (the word in the nominative becomes the semantic head), and make that head the qualifier replacing the co-reference in the next sentence as per discourse analysis principles.
-   - Action co-reference (e.g., ततः, अतः, तदर्थम्, तस्मात् referring to the verbal action denoted in the previous sentence): follow the Vyākaraṇa view of śābdabodha (consider the verb as head), and make that prior verbal head the qualifier replacing the co-reference in the next sentence.
-2. If the next sentence expresses a consequent, conditional, causal, or coordinated action (without direct pronominal overlap): keep the Vyākaraṇa śābdabodha (main verb as head) and join both sentences using appropriate UoH discourse wrappers or relation nodes (e.g., समुच्चयविशिष्ट_, अनन्तरकालविशिष्ट_, आवश्यकतापरिणामविशिष्ट_, कार्यकारणविशिष्ट_, विरोधविशिष्ट_, विकल्पविशिष्ट_, or प्रयोजन / आनन्तर्य) with one ultimate semantic head.`;
+1. Pronominal Co-reference (Nyāya view): If the next sentence has a pronoun (e.g., सः, सा, तम्, तस्य) referring to a noun in the previous sentence, treat the nominative word as head, replace the co-reference with its exact referent, and embed it as qualifier.
+2. Action Co-reference (Vyākaraṇa view): If an adverbial/discourse marker (e.g., ततः, अतः, तदर्थम्) refers to the prior verbal action, treat the verb as head and embed that prior verbal head as qualifier to the co-reference.
+3. Consequent / Coordinated Action: Keep the Vyākaraṇa verbal head and link Vākya {} blocks via explicit discourse relation nodes (e.g., समुच्चय, आनन्तर्य, प्रयोजन, कार्यकारण, आवश्यकतापरिणाम, विरोध, विकल्प) under the single प्र-मुख्य-विशेष्यता.`;
 
 export const FEW_SHOT_REFERENCE_EXAMPLE = `Input data:
 रामः गृहं गमिष्यति। (Rama will go home.)
 ततः गृहात् स काशीं गमिष्यति। (Then from home he will go to Kashi.)
 तदर्थं सः आवेदनपत्रं लिखति। (He writes an application letter for that.)
 
-Sentence level:
+Section I — Sentence Level:
 S1: रामः गृहं गमिष्यति। (Rama will go home.)
-Sentence constituents (sb_words):
-W1: राम + सु
-W2: गृह + अम्
-W3: गम् + ति
-Meaning construction:
-In Sanskrit:
-WM1: (प्रकृत्यर्थ-राम-निष्ठ-प्रकारता-निरूपित-प्रत्ययार्थ-राम-निष्ठ-विशेष्यता)
-WM2: (गृह-निष्ठ-प्रकारता-निरूपित-कर्म-निष्ठ-विशेष्यता)
-WM3: (भविष्यत्काल-निष्ठ-प्रकारता-निरूपित-(प्रथमपुरुष-एकवचन-निष्ठ-प्रकारता-निरूपित-कर्तृनिष्ठविशेष्यता)-निष्ठ-प्रकारता-निरूपित-गमन-निष्ठ-विशेष्यता)-निष्ठ-विशेष्यता)
-In English:
-WM1: root meaning राम, which is not different from the suffix meaning राम.
-WM2: Object which is not different from the home.
-WM3: the action of going that will happen in the future tense whose agent is third person/singular.
-Verbal cognition of the above sentence (sb_sentence):
-[भविष्यत्कालनिष्ठप्रकारतानिरूपित-((प्रथमपुरुषैकवचन-निष्ठप्रकारतानिरूपित-((प्रकृत्यर्थ-राम-निष्ठप्रकारतानिरूपित-प्रत्ययार्थ-राम-निष्ठविशेष्यता)-निष्ठप्रकारतानिरूपित-कर्तृ-निष्ठविशेष्यता)-निष्ठविशेष्यता)-निष्ठप्रकारतानिरूपित-((गृह-निष्ठप्रकारतानिरूपित-कर्म-निष्ठविशेष्यता)-निष्ठप्रकारतानिरूपित-गमन-निष्ठविशेष्यता)-निष्ठविशेष्यता)-निष्ठविशेष्यता]
-Sentence meaning in English: The action of going that will happen in the future tense and whose agent is third person singular which is not different from root meaning राम which is not different from the suffix meaning राम and whose object is not different from the home.
+Sentence constituents (sb_words · Pada P = ()):
+W1: राम + सु -> (प्रकृत्यर्थ-राम-निष्ठ-प्रकारता-निरूपित-प्रत्ययार्थ-राम-निष्ठ-विशेष्यता)
+W2: गृह + अम् -> (गृह-निष्ठ-प्रकारता-निरूपित-कर्म-निष्ठ-विशेष्यता)
+W3: गम् + ति -> (भविष्यत्काल-निष्ठ-प्रकारता-निरूपित-(प्रथमपुरुष-एकवचन-निष्ठ-प्रकारता-निरूपित-कर्तृ-निष्ठ-विशेष्यता)-निष्ठ-प्रकारता-निरूपित-गमन-मुख्य-विशेष्यता)
+Vākya (V = {}) sb_sentence:
+{(भविष्यत्काल-निष्ठ-प्रकारता-निरूपित-((प्रथमपुरुष-एकवचन-निष्ठ-प्रकारता-निरूपित-((प्रकृत्यर्थ-राम-निष्ठ-प्रकारता-निरूपित-प्रत्ययार्थ-राम-निष्ठ-विशेष्यता)-निष्ठ-प्रकारता-निरूपित-कर्तृ-निष्ठ-विशेष्यता))-निष्ठ-प्रकारता-निरूपित-((गृह-निष्ठ-प्रकारता-निरूपित-कर्म-निष्ठ-विशेष्यता)-निष्ठ-प्रकारता-निरूपित-गमन))-मुख्य-विशेष्यता)}
+Sentence Head (मुख्य-विशेष्यता): गमन-मुख्य-विशेष्यता
 
 S2: ततः गृहात् स काशीं गमिष्यति। (Then from home he will go to Kashi.)
-Sentence constituents (sb_words):
-W1: तद् + तसिल्
-W2: गृह + ङसि
-W3: तद् + सु
-W4: काशी + अम्
-W5: गम् + ति
-Meaning construction:
-In Sanskrit:
-WM1: (तद्-निष्ठ-प्रकारता-निरूपित-अनन्तर-निष्ठ-विशेष्यता)
-WM2: (गृह-निष्ठ-प्रकारता-निरूपित-अपादान-निष्ठ-विशेष्यता)
-WM3: (प्रकृत्यर्थ-तद्-निष्ठ-प्रकारता-निरूपित-प्रत्ययार्थ-तद्-निष्ठ-विशेष्यता)
-WM4: (काशी-निष्ठ-प्रकारता-निरूपित-कर्म-निष्ठ-विशेष्यता)
-WM5: (भविष्यत्काल-निष्ठ-प्रकारता-निरूपित-(प्रथमपुरुष-एकवचन-निष्ठ-प्रकारता-निरूपित-कर्तृनिष्ठविशेष्यता)-निष्ठ-प्रकारता-निरूपित-गमन-निष्ठ-विशेष्यता)-निष्ठ-विशेष्यता)
-Verbal cognition of the above sentence (sb_sentence):
-[भविष्यत्कालनिष्ठप्रकारतानिरूपित-((प्रथमपुरुषैकवचन-निष्ठप्रकारतानिरूपित-((प्रकृत्यर्थ-तद्-निष्ठप्रकारतानिरूपित-प्रत्ययार्थ-तद्-निष्ठविशेष्यता)-निष्ठप्रकारतानिरूपित-कर्तृ-निष्ठविशेष्यता)-निष्ठविशेष्यता)-निष्ठप्रकारतानिरूपित-(तद्-निष्ठप्रकारतानिरूपित-अनन्तर-निष्ठविशेष्यता)-निष्ठप्रकारतानिरूपित-((गृह-निष्ठप्रकारतानिरूपित-अपादान-निष्ठविशेष्यता)-निष्ठप्रकारतानिरूपित-((काशी-निष्ठप्रकारतानिरूपित-कर्म-निष्ठविशेष्यता)-निष्ठप्रकारतानिरूपित-गमन-निष्ठप्रकारतानिरूपित-निष्ठविशेष्यता-निष्ठविशेष्यता)-निष्ठविशेष्यता)-निष्ठविशेष्यता]
+Sentence constituents (sb_words · Pada P = ()):
+W1: तद् + तसिल् -> (तद्-निष्ठ-प्रकारता-निरूपित-अनन्तर-निष्ठ-विशेष्यता)
+W2: गृह + ङसि -> (गृह-निष्ठ-प्रकारता-निरूपित-अपादान-निष्ठ-विशेष्यता)
+W3: तद् + सु -> (प्रकृत्यर्थ-तद्-निष्ठ-प्रकारता-निरूपित-प्रत्ययार्थ-तद्-निष्ठ-विशेष्यता)
+W4: काशी + अम् -> (काशी-निष्ठ-प्रकारता-निरूपित-कर्म-निष्ठ-विशेष्यता)
+W5: गम् + ति -> (भविष्यत्काल-निष्ठ-प्रकारता-निरूपित-(प्रथमपुरुष-एकवचन-निष्ठ-प्रकारता-निरूपित-कर्तृ-निष्ठ-विशेष्यता)-निष्ठ-प्रकारता-निरूपित-गमन-मुख्य-विशेष्यता)
+Vākya (V = {}) sb_sentence:
+{(भविष्यत्काल-निष्ठ-प्रकारता-निरूपित-((प्रथमपुरुष-एकवचन-निष्ठ-प्रकारता-निरूपित-((प्रकृत्यर्थ-तद्-निष्ठ-प्रकारता-निरूपित-प्रत्ययार्थ-तद्-निष्ठ-विशेष्यता)-निष्ठ-प्रकारता-निरूपित-कर्तृ-निष्ठ-विशेष्यता))-निष्ठ-प्रकारता-निरूपित-(तद्-निष्ठ-प्रकारता-निरूपित-अनन्तर-निष्ठ-विशेष्यता)-निष्ठ-प्रकारता-निरूपित-((गृह-निष्ठ-प्रकारता-निरूपित-अपादान-निष्ठ-विशेष्यता)-निष्ठ-प्रकारता-निरूपित-((काशी-निष्ठ-प्रकारता-निरूपित-कर्म-निष्ठ-विशेष्यता)-निष्ठ-प्रकारता-निरूपित-गमन)))-मुख्य-विशेष्यता)}
+Sentence Head (मुख्य-विशेष्यता): गमन-मुख्य-विशेष्यता
 
-S3: अतः सः आवेदनपत्रं लिखति। (He writes an application letter for that.)
-Sentence constituents (sb_words):
-W1: इदम् + तसिल्
-W2: तद् + सु
-W3: आवेदनपत्र + अम्
-W4: लिख् + ति
-Verbal cognition of the above sentence (sb_sentence):
-[वर्तमाननिष्ठप्रकारतानिरूपित-((प्रथमपुरुषैकवचन-निष्ठप्रकारतानिरूपित-((प्रकृत्यर्थ-तद्-निष्ठप्रकारतानिरूपित-प्रत्ययार्थ-तद्-निष्ठविशेष्यता)-निष्ठप्रकारतानिरूपित-कर्तृ-निष्ठविशेष्यता)-निष्ठविशेष्यता)-निष्ठप्रकारतानिरूपित-(इदम्-निष्ठप्रकारतानिरूपित-कारण-निष्ठविशेष्यता)-निष्ठप्रकारतानिरूपित-(आवेदनपत्र-निष्ठप्रकारतानिरूपित-कर्म-निष्ठविशेष्यता)-निष्ठप्रकारतानिरूपित-लेखन-निष्ठविशेष्यता-निष्ठविशेष्यता)-निष्ठविशेष्यता)-निष्ठविशेष्यता]
+S3: तदर्थं सः आवेदनपत्रं लिखति। (He writes an application letter for that.)
+Sentence constituents (sb_words · Pada P = ()):
+W1: इदम् + तसिल् -> (प्रकृत्यर्थ-तद्-निष्ठ-प्रकारता-निरूपित-प्रयोजन-निष्ठ-विशेष्यता)
+W2: तद् + सु -> (प्रकृत्यर्थ-तद्-निष्ठ-प्रकारता-निरूपित-प्रत्ययार्थ-तद्-निष्ठ-विशेष्यता)
+W3: आवेदनपत्र + अम् -> (आवेदनपत्र-निष्ठ-प्रकारता-निरूपित-कर्म-निष्ठ-विशेष्यता)
+W4: लिख् + ति -> (वर्तमान-निष्ठ-प्रकारता-निरूपित-(प्रथमपुरुष-एकवचन-निष्ठ-प्रकारता-निरूपित-कर्तृ-निष्ठ-विशेष्यता)-निष्ठ-प्रकारता-निरूपित-लेखन-मुख्य-विशेष्यता)
+Vākya (V = {}) sb_sentence:
+{(वर्तमान-निष्ठ-प्रकारता-निरूपित-((प्रथमपुरुष-एकवचन-निष्ठ-प्रकारता-निरूपित-((प्रकृत्यर्थ-तद्-निष्ठ-प्रकारता-निरूपित-प्रत्ययार्थ-तद्-निष्ठ-विशेष्यता)-निष्ठ-प्रकारता-निरूपित-कर्तृ-निष्ठ-विशेष्यता))-निष्ठ-प्रकारता-निरूपित-(तद्-निष्ठ-प्रकारता-निरूपित-प्रयोजन-निष्ठ-विशेष्यता)-निष्ठ-प्रकारता-निरूपित-(आवेदनपत्र-निष्ठ-प्रकारता-निरूपित-कर्म-निष्ठ-विशेष्यता)-निष्ठ-प्रकारता-निरूपित-लेखन)-मुख्य-विशेष्यता)}
+Sentence Head (मुख्य-विशेष्यता): लेखन-मुख्य-विशेष्यता
 
-Section II (Discourse level)
-One single meaning of the cohesive unit (1+2+3) — sb_discourse:
-3.[वर्तमाननिष्ठप्रकारतानिरूपित-((प्रथमपुरुषैकवचन-निष्ठप्रकारतानिरूपित-((प्रकृत्यर्थ-तद्-निष्ठप्रकारतानिरूपित-प्रत्ययार्थ-तद्-निष्ठविशेष्यता)-निष्ठप्रकारतानिरूपित-कर्तृ-निष्ठविशेष्यता)-निष्ठविशेष्यता)-निष्ठप्रकारतानिरूपित-(इदम्-निष्ठप्रकारतानिरूपित-कारण-निष्ठविशेष्यता)-निष्ठप्रकारतानिरूपित-(आवेदनपत्र-निष्ठप्रकारतानिरूपित-कर्म-निष्ठविशेष्यता)-निष्ठप्रकारतानिरूपित-लेखन-निष्ठविशेष्यता-निष्ठविशेष्यता)-निष्ठविशेष्यता)-निष्ठविशेष्यता]-निष्ठप्रकारतानिरूपित-(प्रयोजन)-2.[भविष्यत्कालनिष्ठप्रकारतानिरूपित-((प्रथमपुरुषैकवचन-निष्ठप्रकारतानिरूपित-((प्रकृत्यर्थ-तद्-निष्ठप्रकारतानिरूपित-प्रत्ययार्थ-तद्-निष्ठविशेष्यता)-निष्ठप्रकारतानिरूपित-कर्तृ-निष्ठविशेष्यता)-निष्ठविशेष्यता)-निष्ठप्रकारतानिरूपित-(तद्-निष्ठप्रकारतानिरूपित-अनन्तर-निष्ठविशेष्यता)-निष्ठप्रकारतानिरूपित-((गृह-निष्ठप्रकारतानिरूपित-अपादान-निष्ठविशेष्यता)-निष्ठप्रकारतानिरूपित-((काशी-निष्ठप्रकारतानिरूपित-कर्म-निष्ठविशेष्यता)-निष्ठप्रकारतानिरूपित-गमन-निष्ठप्रकारतानिरूपित-निष्ठविशेष्यता-निष्ठविशेष्यता)-निष्ठविशेष्यता)-निष्ठविशेष्यता]-निष्ठप्रकारतानिरूपित-(समुच्चय)-1.[भविष्यत्कालनिष्ठप्रकारतानिरूपित-((प्रथमपुरुषैकवचन-निष्ठप्रकारतानिरूपित-((प्रकृत्यर्थ-राम-निष्ठप्रकारतानिरूपित-प्रत्ययार्थ-राम-निष्ठविशेष्यता)-निष्ठप्रकारतानिरूपित-कर्तृ-निष्ठविशेष्यता)-निष्ठविशेष्यता)-निष्ठप्रकारतानिरूपित-((गृह-निष्ठप्रकारतानिरूपित-कर्म-निष्ठविशेष्यता)-निष्ठप्रकारतानिरूपित-गमन-निष्ठविशेष्यता)-निष्ठविशेष्यता)-निष्ठविशेष्यता]-निष्ठविशेष्यता-निष्ठविशेष्यता
-
-UoH Compact Reference Style (from 226-sentence Sentence Dataset):
-- WM example: (प्रकृ_राम_प्रनि_त्यर्थ_राम_वि), (गृह_प्रनि_कर्म_वि), (वर्तमान_प्रनि_((प्रपु_एव_प्रनि_कर्तृ_वि)_प्रनि_गमन_वि)_वि)
-- SM example: (वर्तमान_प्रनि_(((प्रकृ_राम_प्रनि_त्यर्थ_राम_वि)_प्रनि_(प्रपु_एव_प्रनि_कर्तृ_वि)_वि)_प्रनि_((गृह_प्रनि_कर्म_वि)_प्रनि_गमन_वि)_वि)_वि)
-- Discourse wrapper example: (कार्यकारणविशिष्ट_(भूतकाल_प्रनि_((प्रपु_एव_प्रनि_कर्तृ_वि)_प्रनि_वर्षण_वि)_वि)_प्रनि_(वर्तमान_प्रनि_(((प्रकृ_मयूर_प्रनि_त्यर्थ_मयूर_वि)_प्रनि_(प्रपु_एव_प्रनि_कर्तृ_वि)_वि)_प्रनि_नर्तन_वि)_वि)_वि)`;
+Section II — Discourse Level (Mahāvākya MV = []):
+3 मुख्य-विशेष्यता heads connected under 1 प्र-मुख्य-विशेष्यता:
+[{(वर्तमान-निष्ठ-प्रकारता-निरूपित-((प्रथमपुरुष-एकवचन-निष्ठ-प्रकारता-निरूपित-((प्रकृत्यर्थ-राम-निष्ठ-प्रकारता-निरूपित-प्रत्ययार्थ-राम-निष्ठ-विशेष्यता)-निष्ठ-प्रकारता-निरूपित-कर्तृ-निष्ठ-विशेष्यता))-निष्ठ-प्रकारता-निरूपित-(काशीगमन-निष्ठ-प्रकारता-निरूपित-प्रयोजन-निष्ठ-विशेष्यता)-निष्ठ-प्रकारता-निरूपित-(आवेदनपत्र-निष्ठ-प्रकारता-निरूपित-कर्म-निष्ठ-विशेष्यता)-निष्ठ-प्रकारता-निरूपित-लेखन)-मुख्य-विशेष्यता)}+(प्रयोजन)+{(भविष्यत्काल-निष्ठ-प्रकारता-निरूपित-((प्रथमपुरुष-एकवचन-निष्ठ-प्रकारता-निरूपित-((प्रकृत्यर्थ-राम-निष्ठ-प्रकारता-निरूपित-प्रत्ययार्थ-राम-निष्ठ-विशेष्यता)-निष्ठ-प्रकारता-निरूपित-कर्तृ-निष्ठ-विशेष्यता))-निष्ठ-प्रकारता-निरूपित-(गृहगमन-निष्ठ-प्रकारता-निरूपित-अनन्तर-निष्ठ-विशेष्यता)-निष्ठ-प्रकारता-निरूपित-((गृह-निष्ठ-प्रकारता-निरूपित-अपादान-निष्ठ-विशेष्यता)-निष्ठ-प्रकारता-निरूपित-((काशी-निष्ठ-प्रकारता-निरूपित-कर्म-निष्ठ-विशेष्यता)-निष्ठ-प्रकारता-निरूपित-गमन)))-मुख्य-विशेष्यता)}+(समुच्चय-आनन्तर्य)+{(भविष्यत्काल-निष्ठ-प्रकारता-निरूपित-((प्रथमपुरुष-एकवचन-निष्ठ-प्रकारता-निरूपित-((प्रकृत्यर्थ-राम-निष्ठ-प्रकारता-निरूपित-प्रत्ययार्थ-राम-निष्ठ-विशेष्यता)-निष्ठ-प्रकारता-निरूपित-कर्तृ-निष्ठ-विशेष्यता))-निष्ठ-प्रकारता-निरूपित-((गृह-निष्ठ-प्रकारता-निरूपित-कर्म-निष्ठ-विशेष्यता)-निष्ठ-प्रकारता-निरूपित-गमन))-मुख्य-विशेष्यता)}-प्र-मुख्य-विशेष्यता]`;
 
 export const DISCOURSE_PRESETS: DiscoursePreset[] = [
   {
@@ -84,15 +84,15 @@ export const DISCOURSE_PRESETS: DiscoursePreset[] = [
     subtitle: '3 sentences · समुच्चय + प्रयोजन discourse relations',
     sentences: `रामः गृहं गमिष्यति।\nततः गृहात् स काशीं गमिष्यति।\nतदर्थं सः आवेदनपत्रं लिखति।`,
     notes:
-      'Annotated gold reference dataset from your prompt: demonstrates S1 → S2 (ततः / सः) and S2 → S3 (तदर्थम् / प्रयोजन) unified into one sb_discourse.',
+      'Annotated gold reference sequence: demonstrates S1 → S2 (ततः / सः) and S2 → S3 (तदर्थम् / प्रयोजन) unified into one Mahāvākya sb_discourse with 3 मुख्य-विशेष्यता heads and 1 प्र-मुख्य-विशेष्यता.',
   },
   {
-    id: 'uoh-conditional-discourse',
-    title: 'UoH Conditional & Consequent Discourse',
+    id: 'conditional-consequent-discourse',
+    title: 'Conditional & Consequent Discourse',
     subtitle: '3 sentences · कार्यकारण + आवश्यकतापरिणाम + समुच्चय',
     sentences: `यतः अवर्षत् ततः मयूरः नृत्यति।\nसः स्वपक्षाणि प्रसारयति।\nअपि च सर्वः जनः तत् पश्यति।`,
     notes:
-      'Combines item 107.1 from the 226-sentence UoH dataset with subsequent discourse sentences resolving सः → मयूरः and तत् → मयूरनर्तनम्.',
+      'Combines item 107.1 from the 226-sentence reference dataset with subsequent discourse sentences resolving सः → मयूरः and तत् → मयूरनर्तनम्.',
   },
   {
     id: 'student-library',

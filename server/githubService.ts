@@ -334,7 +334,7 @@ function formatCorpusMarkdown(records: StagedCorpusRecord[]): string {
   const lines: string[] = [
     '# Shabdabodha Discourse Annotated Corpus',
     '',
-    'Developed by Tapas Khanra',
+    'Developed by Tapas Khanra · Guidance: Prof. Malhar Kulkarni',
     `Updated: ${new Date().toISOString()}`,
     `Records: ${records.length}`,
     '',
@@ -345,7 +345,7 @@ function formatCorpusMarkdown(records: StagedCorpusRecord[]): string {
     lines.push(`## Record ${idx + 1}: ${rec.recordId}`);
     lines.push(`- Created: ${rec.createdAt}`);
     lines.push(`- Model: ${d.modelUsed}`);
-    lines.push(`- Notation: ${d.notationStyle || 'uoh'}`);
+    lines.push(`- Notation: ${d.notationStyle || 'hierarchical'}`);
     if (d.correction?.isEdited) {
       lines.push(
         `- Corrected By: ${d.correction.correctedBy || 'Tapas Khanra'} (${d.correction.correctedAt || rec.createdAt})`
@@ -358,10 +358,11 @@ function formatCorpusMarkdown(records: StagedCorpusRecord[]): string {
     lines.push('### Input Discourse');
     lines.push(d.inputText);
     lines.push('');
-    lines.push('### Section I: Sentence Level');
+    lines.push('### Section I: Sentence Level (Vākya {} · मुख्य-विशेष्यता)');
     for (const s of d.sentences) {
       lines.push(`#### ${s.sentenceId}: ${s.sanskritText}`);
       if (s.englishTranslation) lines.push(`Translation: ${s.englishTranslation}`);
+      if (s.sentenceHead) lines.push(`Sentence Head (मुख्य-विशेष्यता): ${s.sentenceHead}`);
       if (s.morphologicalAnalysis) {
         lines.push('');
         lines.push('Morphological Analysis:');
@@ -373,14 +374,14 @@ function formatCorpusMarkdown(records: StagedCorpusRecord[]): string {
         lines.push(s.karakaMapping);
       }
       lines.push('');
-      lines.push('Word-Level Mapping (WM / sb_words):');
+      lines.push('Word-Level Mapping (Pada () · sb_words):');
       for (const w of s.sbWords) {
         lines.push(
           `- ${w.wordId} (${w.constituents}): ${w.sanskritMeaning} — ${w.englishMeaning}`
         );
       }
       lines.push('');
-      lines.push(`sb_sentence (SM): ${s.sbSentence}`);
+      lines.push(`sb_sentence (Vākya {}): ${s.sbSentence}`);
       if (s.sentenceMeaningEnglish) {
         lines.push(`Sentence Meaning: ${s.sentenceMeaningEnglish}`);
       }
@@ -389,9 +390,12 @@ function formatCorpusMarkdown(records: StagedCorpusRecord[]): string {
       }
       lines.push('');
     }
-    lines.push('### Section II: Discourse Level');
+    lines.push('### Section II: Discourse Level (Mahāvākya [] · प्र-मुख्य-विशेष्यता)');
     lines.push(`sb_discourse: ${d.sbDiscourse}`);
-    lines.push(`Semantic Head: ${d.discourseHead}`);
+    lines.push(`Semantic Head (प्र-मुख्य-विशेष्यता): ${d.discourseHead}`);
+    if (d.superDiscourseHead) {
+      lines.push(`Super-Discourse Connector (प्र-प्र-मुख्य-विशेष्यता): ${d.superDiscourseHead}`);
+    }
     if (d.discourseSummaryEnglish) {
       lines.push(`English Summary: ${d.discourseSummaryEnglish}`);
     }
@@ -500,6 +504,7 @@ export async function saveRecordsToGitHub(
           {
             datasetName: 'Shabdabodha Discourse Corpus',
             developedBy: 'Tapas Khanra',
+            guidance: 'Prof. Malhar Kulkarni',
             updatedAt: new Date().toISOString(),
             totalRecords: mergedRecords.length,
             records: mergedRecords,

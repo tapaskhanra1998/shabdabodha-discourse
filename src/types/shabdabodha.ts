@@ -1,4 +1,4 @@
-export type NotationStyle = 'uoh' | 'nyaya-full';
+export type NotationStyle = 'hierarchical' | 'compact';
 
 export interface WordConstituent {
   wordId: string;
@@ -13,6 +13,7 @@ export interface SentenceShabdabodha {
   sentenceId: string;
   sanskritText: string;
   englishTranslation: string;
+  sentenceHead?: string;
   morphologicalAnalysis?: string;
   karakaMapping?: string;
   dependencyStructure?: string;
@@ -49,6 +50,7 @@ export interface DiscourseShabdabodhaResult {
   transitions: DiscourseTransition[];
   sbDiscourse: string;
   discourseHead: string;
+  superDiscourseHead?: string;
   discourseSummaryEnglish: string;
   discourseExplanation?: string;
   rawOutput?: string;
@@ -59,6 +61,7 @@ export interface StagedCorpusRecord {
   recordId: string;
   createdAt: string;
   developedBy: string;
+  guidance?: string;
   sourceDatasetNote?: string;
   data: DiscourseShabdabodhaResult;
 }
