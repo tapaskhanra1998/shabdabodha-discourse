@@ -231,10 +231,11 @@ export function getModelCapabilities(): ModelCapabilities {
     tunedModelLabel = 'Configured Vertex Endpoint';
   }
 
+  const explicitVertexApiKey = firstEnv(['VERTEX_API_KEY', 'GOOGLE_CLOUD_API_KEY']);
   const hasVertexAuth = Boolean(
     cfg.serviceAccountCredentials ||
       cfg.accessToken ||
-      cfg.apiKey ||
+      explicitVertexApiKey ||
       process.env.GOOGLE_APPLICATION_CREDENTIALS
   );
 
@@ -278,6 +279,21 @@ Sentence-Level Mapping (SM): ${entry.sentenceMapping}`
     .join('\n\n');
 
   return `${systemPrompt}
+
+Strict Two-Stage Methodology (Tuned Model Output -> Prompt Modification):
+Stage 1 (Fine-Tuned Model Output Baseline):
+First produce the exact sentence-level Śābdabodha following the fine-tuned model and dataset output format for each sentence S1..Sn:
+- "Sentence constituents:" listing W1: <root> + <suffix>, W2: ...
+- "Meaning construction: In Sanskrit:" listing WM1: (...), WM2: ...
+- "In English:" using exact tuned phrasing ("root meaning X, which is not different from the suffix meaning X.", "Object which is not different from ...", "the action of ... that will happen / happens in the ... tense whose agent is ...").
+- "Verbal cognition of the above sentence:" in [...] with complete nested निष्ठ-प्रकारता-निरूपित and निष्ठ-विशेष्यता chains.
+- "Sentence meaning in English:" starting with "The action of ...".
+
+Stage 2 (Modify Strictly as Per Prompt):
+Take the Stage 1 tuned output—preserving its exact constituent splits (W1, W2...), lexical roots, grammatical roles, and WM/SM structure—and modify ONLY as required by the prompt:
+1. Convert outer sentence brackets into Vākya V = {...} and mark the sentence head as मुख्य-विशेष्यता (never modified or followed by निष्ठ-प्रकारता within {}), keeping one मुख्य-विशेष्यता per sentence.
+2. Wrap word-level units as Pada P = (...) using निष्ठ-प्रकारता and निष्ठ-विशेष्यता according to the selected Notation Style.
+3. Join all Vākya {} blocks into a single one-line Mahāvākya MV = [...] ending in -प्र-मुख्य-विशेष्यता, replacing all pronominal co-references (Nyāya nominative head) and action co-references (Vyākaraṇa verbal head) and inserting explicit Sanskrit discourse relation nodes.
 
 View Guidance: ${viewGuidance}
 Notation Style: ${notationGuidance}
@@ -413,6 +429,10 @@ const RESPONSE_SCHEMA = {
       type: Type.STRING,
       description: 'Explanation of how co-references and discourse relations unify the मुख्य-विशेष्यता heads under प्र-मुख्य-विशेष्यता.',
     },
+    tunedStageOutput: {
+      type: Type.STRING,
+      description: 'Stage 1 sentence-level Śābdabodha strictly following the fine-tuned model output format (S1..Sn, W1..Wk, WM1..WMk in Sanskrit & English, Verbal cognition [...], Sentence meaning in English) before prompt discourse modification.',
+    },
   },
   required: [
     'sentences',
@@ -420,6 +440,7 @@ const RESPONSE_SCHEMA = {
     'sbDiscourse',
     'discourseHead',
     'discourseSummaryEnglish',
+    'tunedStageOutput',
   ],
 };
 
@@ -649,10 +670,11 @@ async function invokeVertexTunedModel(
     return { text, modelLabel: endpointOrModel };
   }
 
-  if (cfg.apiKey) {
+  const explicitVertexApiKey = firstEnv(['VERTEX_API_KEY', 'GOOGLE_CLOUD_API_KEY']);
+  if (explicitVertexApiKey) {
     const ai = new GoogleGenAI({
       vertexai: true,
-      apiKey: cfg.apiKey,
+      apiKey: explicitVertexApiKey,
       httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
     });
     const response = await ai.models.generateContent({
@@ -666,15 +688,137 @@ async function invokeVertexTunedModel(
     return { text, modelLabel: endpointOrModel };
   }
 
-  if (!cfg.projectId && !endpointOrModel.startsWith('projects/')) {
-    throw new Error(
-      `Vertex AI tuned endpoint (${endpointOrModel}) was found, along with location "${cfg.location}", but GOOGLE_CLOUD_PROJECT and authentication credentials (GOOGLE_APPLICATION_CREDENTIALS_JSON or VERTEX_API_KEY) are missing in Settings > Secrets.`
-    );
+  throw new Error(
+    `Vertex AI tuned endpoint (${endpointOrModel}) requires your GCP Project ID (VERTEX_PROJECT_ID) and Service Account OAuth2 JSON (GOOGLE_APPLICATION_CREDENTIALS_JSON) in Settings > Secrets. Or switch to Auto mode / paste your tuned model output in "Fine-Tuned Model Output (Optional Stage 1 Input)".`
+  );
+}
+
+async function generateContentWithRetry<T>(fn: () => Promise<T>, maxRetries = 2): Promise<T> {
+  let lastError: unknown;
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      return await fn();
+    } catch (err: unknown) {
+      lastError = err;
+      const msg = err instanceof Error ? err.message : String(err);
+      const isTransient =
+        msg.includes('503') ||
+        msg.includes('UNAVAILABLE') ||
+        msg.includes('high demand') ||
+        msg.includes('temporarily');
+      if (!isTransient || attempt === maxRetries) {
+        throw err;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 1000 * (attempt + 1)));
+    }
+  }
+  throw lastError;
+}
+
+async function modifyTunedOutputPerPrompt(
+  cfg: DetectedVertexConfig,
+  tunedText: string,
+  sanskritInput: string,
+  systemPrompt: string,
+  fewShotExample: string,
+  preferredView: string,
+  notationStyle: NotationStyle,
+  modelLabel: string,
+  executionMode: 'tuned-vertex' | 'tuned-gemini' | 'gemini-base'
+): Promise<DiscourseShabdabodhaResult> {
+  if (!cfg.geminiApiKey) {
+    return {
+      ...parsePlainTextTunedOutput(
+        tunedText,
+        sanskritInput,
+        modelLabel,
+        executionMode === 'gemini-base' ? 'tuned-gemini' : executionMode
+      ),
+      notationStyle,
+      tunedStageOutput: tunedText,
+    };
   }
 
-  throw new Error(
-    'Vertex AI tuned model endpoint was detected, but authentication credentials (GOOGLE_APPLICATION_CREDENTIALS_JSON, VERTEX_ACCESS_TOKEN, or VERTEX_API_KEY) were not found in Settings > Secrets.'
+  const ai = new GoogleGenAI({
+    apiKey: cfg.geminiApiKey,
+    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+  });
+
+  const viewGuidance =
+    preferredView === 'auto'
+      ? 'Choose Nyaya (nominative head) or Vyakarana (verbal head) per sentence transition following the discourse co-reference and consequent action rules.'
+      : `Prioritize the ${preferredView} shabdabodha convention where applicable while preserving discourse co-reference rules.`;
+
+  const notationGuidance =
+    notationStyle === 'compact'
+      ? 'Use the compact dataset notation (_प्रनि_, _वि, प्रकृ_..._प्रनि_त्यर्थ_..._वि) inside Pada () units, while marking Vākya {} sentence heads with मुख्य-विशेष्यता and Mahāvākya [] discourse head with प्र-मुख्य-विशेष्यता.'
+      : 'Use the 3-level Hierarchical Tagging Specification: Pada P = (...), Vākya V = {...} where मुख्य-विशेष्यता is never modified or followed by निष्ठ-प्रकारता within {}, and Mahāvākya MV = [...] where प्र-मुख्य-विशेष्यता is never modified or followed by निष्ठ-प्रकारता within []. Each sentence must contain exactly one मुख्य-विशेष्यता.';
+
+  const modificationPrompt = `${systemPrompt}
+
+View Guidance: ${viewGuidance}
+Notation Style: ${notationGuidance}
+
+Reference Annotated Discourse Example:
+${fewShotExample}
+
+IMPORTANT TASK:
+Below is the EXACT output produced by the fine-tuned Gemini/Vertex Śābdabodha model (Stage 1) for the input Sanskrit sentences.
+You MUST strictly follow this fine-tuned model output—preserving its exact constituent splits (W1, W2...), word-level Sanskrit WM & English glosses, and core sentence-level Śābdabodha semantics—and modify it ONLY as required by the prompt:
+1. Convert each sentence's verbal cognition into Vākya {...} ending in exactly one मुख्य-विशेष्यता.
+2. Preserve all Pada () constituents (sb_words) with निष्ठ-प्रकारता / निष्ठ-विशेष्यता.
+3. Resolve pronominal co-references (Nyāya view: nominative referent replaces pronoun) and action co-references (Vyākaraṇa view: prior verbal action replaces adverbial co-reference), and join all Vākya {} units under one Mahāvākya [] ending in -प्र-मुख्य-विशेष्यता for sb_discourse.
+4. Copy the given Stage-1 fine-tuned text verbatim into tunedStageOutput.
+
+Input Sanskrit Sentences:
+${sanskritInput}
+
+Given Fine-Tuned Model Output (Stage 1 — Strictly Follow & Modify Per Prompt):
+${tunedText}`;
+
+  const response = await generateContentWithRetry(() =>
+    ai.models.generateContent({
+      model: BASE_MODEL,
+      contents: modificationPrompt,
+      config: {
+        systemInstruction:
+          'You are a foremost scholar in Sanskrit Śābdabodha. Strictly preserve the provided fine-tuned model output for word constituents and sentence semantics, and transform it cleanly according to the 3-level hierarchical tagging rules (Pada (), Vākya {} मुख्य-विशेष्यता, Mahāvākya [] प्र-मुख्य-विशेष्यता) and Nyāya/Vyākaraṇa discourse co-reference rules. Return valid JSON matching the schema.',
+        responseMimeType: 'application/json',
+        responseSchema: RESPONSE_SCHEMA,
+      },
+    })
   );
+
+  const jsonStr = (response.text ?? '').trim();
+  if (!jsonStr) {
+    throw new Error('Failed to modify tuned model output per prompt.');
+  }
+
+  const parsed = JSON.parse(jsonStr) as Omit<
+    DiscourseShabdabodhaResult,
+    'inputText' | 'modelUsed' | 'executionMode'
+  >;
+
+  return {
+    inputText: sanskritInput,
+    modelUsed: modelLabel,
+    executionMode,
+    notationStyle,
+    sentences: Array.isArray(parsed.sentences) ? parsed.sentences : [],
+    transitions: Array.isArray(parsed.transitions)
+      ? parsed.transitions.map((t) => ({
+          ...t,
+          appliedView: normalizeTransitionView(t.appliedView),
+        }))
+      : [],
+    sbDiscourse: parsed.sbDiscourse || '',
+    discourseHead: parsed.discourseHead || '',
+    superDiscourseHead: parsed.superDiscourseHead || '',
+    discourseSummaryEnglish: parsed.discourseSummaryEnglish || '',
+    discourseExplanation: parsed.discourseExplanation || '',
+    tunedStageOutput: tunedText,
+    rawOutput: tunedText,
+  };
 }
 
 async function invokeBaseGeminiModel(
@@ -704,16 +848,18 @@ async function invokeBaseGeminiModel(
     notationStyle
   );
 
-  const response = await ai.models.generateContent({
-    model: BASE_MODEL,
-    contents: userPrompt,
-    config: {
-      systemInstruction:
-        'You are a foremost scholar in Sanskrit Śābdabodha (Computational Śābdabodha, Navya-Nyāya, and Pāṇinian Vyākaraṇa verbal cognition) and discourse analysis. Strictly follow the 3-level bracketing and tagging model: Pada () with निष्ठ-प्रकारता and निष्ठ-विशेष्यता, Vākya {} with exactly one मुख्य-विशेष्यता per sentence, and Mahāvākya [] with प्र-मुख्य-विशेष्यता (or प्र-प्र-मुख्य-विशेष्यता for higher-level units). Resolve all co-references across sentences, join consecutive sentences using accurate discourse relations, and output valid JSON matching the schema.',
-      responseMimeType: 'application/json',
-      responseSchema: RESPONSE_SCHEMA,
-    },
-  });
+  const response = await generateContentWithRetry(() =>
+    ai.models.generateContent({
+      model: BASE_MODEL,
+      contents: userPrompt,
+      config: {
+        systemInstruction:
+          'You are a foremost scholar in Sanskrit Śābdabodha (Computational Śābdabodha, Navya-Nyāya, and Pāṇinian Vyākaraṇa verbal cognition) and discourse analysis. Strictly follow the fine-tuned model output structure first (tunedStageOutput), then modify it strictly per the prompt into the 3-level bracketing and tagging model: Pada () with निष्ठ-प्रकारता and निष्ठ-विशेष्यता, Vākya {} with exactly one मुख्य-विशेष्यता per sentence, and Mahāvākya [] with प्र-मुख्य-विशेष्यता (or प्र-प्र-मुख्य-विशेष्यता for higher-level units). Resolve all co-references across sentences, join consecutive sentences using accurate discourse relations, and output valid JSON matching the schema.',
+        responseMimeType: 'application/json',
+        responseSchema: RESPONSE_SCHEMA,
+      },
+    })
+  );
 
   const jsonStr = (response.text ?? '').trim();
   if (!jsonStr) {
@@ -742,6 +888,7 @@ async function invokeBaseGeminiModel(
     superDiscourseHead: parsed.superDiscourseHead || '',
     discourseSummaryEnglish: parsed.discourseSummaryEnglish || '',
     discourseExplanation: parsed.discourseExplanation || '',
+    tunedStageOutput: parsed.tunedStageOutput || '',
   };
 }
 
@@ -749,6 +896,7 @@ export interface GenerateShabdabodhaRequest {
   sanskritInput: string;
   systemPrompt?: string;
   fewShotExample?: string;
+  tunedOutputOverride?: string;
   preferredView?: 'auto' | 'Nyaya' | 'Vyakarana';
   modelMode?: 'auto' | 'tuned' | 'base';
   notationStyle?: NotationStyle;
@@ -764,28 +912,47 @@ export async function generateDiscourseShabdabodha(
 
   const systemPrompt = (req.systemPrompt || SYSTEM_EXPERT_PROMPT).trim();
   const fewShotExample = (req.fewShotExample || FEW_SHOT_REFERENCE_EXAMPLE).trim();
+  const tunedOutputOverride = (req.tunedOutputOverride || '').trim();
   const preferredView = req.preferredView || 'auto';
   const modelMode = req.modelMode || 'auto';
   const notationStyle: NotationStyle =
     req.notationStyle === 'compact' ? 'compact' : 'hierarchical';
 
   const cfg = detectModelConfig();
+
+  // If the user explicitly supplied tuned model output, strictly follow it and modify per prompt
+  if (tunedOutputOverride) {
+    return modifyTunedOutputPerPrompt(
+      cfg,
+      tunedOutputOverride,
+      sanskritInput,
+      systemPrompt,
+      fewShotExample,
+      preferredView,
+      notationStyle,
+      cfg.endpointOrModel ? `Tuned Input (${cfg.endpointOrModel})` : 'Tuned Output + Prompt Modification',
+      'tuned-gemini'
+    );
+  }
+
+  const explicitVertexApiKey = firstEnv(['VERTEX_API_KEY', 'GOOGLE_CLOUD_API_KEY']);
   const hasTuned = Boolean(cfg.endpointOrModel || cfg.fullUrl);
   const hasVertexAuth = Boolean(
     cfg.serviceAccountCredentials ||
       cfg.accessToken ||
-      cfg.apiKey ||
+      explicitVertexApiKey ||
       process.env.GOOGLE_APPLICATION_CREDENTIALS
   );
   const canUseTunedInAuto =
     hasTuned &&
-    hasVertexAuth &&
-    Boolean(
-      cfg.projectId ||
-        cfg.endpointOrModel?.includes('projects/') ||
-        cfg.endpointOrModel?.startsWith('tunedModels/') ||
-        cfg.fullUrl
-    );
+    (cfg.endpointOrModel?.startsWith('tunedModels/')
+      ? Boolean(cfg.geminiApiKey)
+      : hasVertexAuth &&
+        Boolean(
+          cfg.projectId ||
+            cfg.endpointOrModel?.includes('projects/') ||
+            cfg.fullUrl
+        ));
 
   if (modelMode === 'tuned' || (modelMode === 'auto' && canUseTunedInAuto)) {
     const promptText = buildPromptText(
@@ -799,11 +966,17 @@ export async function generateDiscourseShabdabodha(
     const executionMode = modelLabel.startsWith('tunedModels/')
       ? 'tuned-gemini'
       : 'tuned-vertex';
-    const result = parsePlainTextTunedOutput(text, sanskritInput, modelLabel, executionMode);
-    return {
-      ...result,
+    return modifyTunedOutputPerPrompt(
+      cfg,
+      text,
+      sanskritInput,
+      systemPrompt,
+      fewShotExample,
+      preferredView,
       notationStyle,
-    };
+      modelLabel,
+      executionMode
+    );
   }
 
   return invokeBaseGeminiModel(

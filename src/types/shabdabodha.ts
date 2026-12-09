@@ -53,6 +53,7 @@ export interface DiscourseShabdabodhaResult {
   superDiscourseHead?: string;
   discourseSummaryEnglish: string;
   discourseExplanation?: string;
+  tunedStageOutput?: string;
   rawOutput?: string;
   correction?: CorrectionMetadata;
 }

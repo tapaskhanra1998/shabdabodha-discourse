@@ -89,6 +89,7 @@ async function startServer() {
         sanskritInput,
         systemPrompt,
         fewShotExample,
+        tunedOutputOverride,
         preferredView,
         modelMode,
         notationStyle,
@@ -103,6 +104,8 @@ async function startServer() {
         sanskritInput,
         systemPrompt: typeof systemPrompt === 'string' ? systemPrompt : undefined,
         fewShotExample: typeof fewShotExample === 'string' ? fewShotExample : undefined,
+        tunedOutputOverride:
+          typeof tunedOutputOverride === 'string' ? tunedOutputOverride : undefined,
         preferredView:
           preferredView === 'Nyaya' || preferredView === 'Vyakarana' ? preferredView : 'auto',
         modelMode:

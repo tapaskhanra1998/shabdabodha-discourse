@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Pencil, Plus, Trash2, Check } from 'lucide-react';
+import { Pencil, Plus, Trash2, Check, Download } from 'lucide-react';
 import type { SentenceShabdabodha, WordConstituent } from '../types/shabdabodha';
 import { BracketTreeViewer } from './BracketTreeViewer';
 
@@ -21,7 +21,16 @@ export function SentenceCard({
   canDelete,
 }: SentenceCardProps) {
   const [localEdit, setLocalEdit] = useState(false);
-  const isEditing = globalEditMode || localEdit;
+  const [editHeader, setEditHeader] = useState(false);
+  const [editParsing, setEditParsing] = useState(false);
+  const [editWords, setEditWords] = useState(false);
+  const [editSentenceSb, setEditSentenceSb] = useState(false);
+
+  const isEditingAll = globalEditMode || localEdit;
+  const isEditingHeader = isEditingAll || editHeader;
+  const isEditingParsing = isEditingAll || editParsing;
+  const isEditingWords = isEditingAll || editWords;
+  const isEditingSb = isEditingAll || editSentenceSb;
 
   const updateField = <K extends keyof SentenceShabdabodha>(
     field: K,
@@ -62,11 +71,46 @@ export function SentenceCard({
     );
   };
 
+  const handleDownloadSentence = () => {
+    const lines: string[] = [
+      `# ${sentence.sentenceId || `S${index + 1}`}: ${sentence.sanskritText}`,
+      '',
+      sentence.englishTranslation ? `English Translation: ${sentence.englishTranslation}` : '',
+      sentence.sentenceHead ? `Vākya Head (मुख्य-विशेष्यता): ${sentence.sentenceHead}` : '',
+      '',
+      '## Parsing',
+      sentence.morphologicalAnalysis ? `Morphological Analysis:\n${sentence.morphologicalAnalysis}\n` : '',
+      sentence.karakaMapping ? `Kāraka Mapping:\n${sentence.karakaMapping}\n` : '',
+      sentence.dependencyStructure ? `Dependency Structure:\n${sentence.dependencyStructure}\n` : '',
+      '## Pada Constituents (sb_words)',
+      ...sentence.sbWords.map(
+        (w) =>
+          `- ${w.wordId}: ${w.constituents}${w.grammaticalRole ? ` [${w.grammaticalRole}]` : ''} | ${w.sanskritMeaning} | ${w.englishMeaning}`
+      ),
+      '',
+      '## Vākya Śābdabodha (sb_sentence)',
+      sentence.sbSentence,
+      '',
+      sentence.sentenceMeaningEnglish ? `Sentence Meaning: ${sentence.sentenceMeaningEnglish}` : '',
+      sentence.explanation ? `Explanation: ${sentence.explanation}` : '',
+    ].filter((l, i, arr) => !(l === '' && arr[i - 1] === ''));
+
+    const blob = new Blob([lines.join('\n')], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${(sentence.sentenceId || `S${index + 1}`).toLowerCase()}-shabdabodha.md`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <article className="bg-white border border-slate-200 rounded-lg p-5 space-y-5">
       {/* Header Row */}
       <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 pb-4 border-b border-slate-200">
-        {isEditing ? (
+        {isEditingHeader ? (
           <div className="flex-1 grid grid-cols-1 sm:grid-cols-12 gap-3">
             <div className="sm:col-span-2">
               <label className="block text-[11px] font-medium text-slate-500 mb-1">
@@ -123,8 +167,8 @@ export function SentenceCard({
               {sentence.sanskritText}
             </h4>
             {sentence.sentenceHead && (
-              <span className="font-sanskrit text-xs text-slate-700 border border-slate-200 bg-slate-50 px-2 py-0.5 rounded shrink-0">
-                {sentence.sentenceHead}
+              <span className="font-sanskrit text-xs text-slate-700 shrink-0">
+                · {sentence.sentenceHead}
               </span>
             )}
             {sentence.englishTranslation && (
@@ -135,12 +179,33 @@ export function SentenceCard({
           </div>
         )}
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
+          {!isEditingAll && (
+            <button
+              type="button"
+              onClick={() => setEditHeader((v) => !v)}
+              className={`inline-flex items-center gap-1 px-2 py-1 text-xs font-medium rounded border transition-colors whitespace-nowrap ${
+                editHeader
+                  ? 'bg-blue-800 text-white border-blue-800'
+                  : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+              }`}
+              title="Edit sentence header and head"
+            >
+              {editHeader ? <Check className="w-3 h-3" /> : <Pencil className="w-3 h-3" />}
+              <span>{editHeader ? 'Done' : 'Edit Header'}</span>
+            </button>
+          )}
           {!globalEditMode && (
             <button
               type="button"
-              onClick={() => setLocalEdit((v) => !v)}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded border transition-colors ${
+              onClick={() => {
+                setLocalEdit((v) => !v);
+                setEditHeader(false);
+                setEditParsing(false);
+                setEditWords(false);
+                setEditSentenceSb(false);
+              }}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded border transition-colors whitespace-nowrap ${
                 localEdit
                   ? 'bg-blue-800 text-white border-blue-800'
                   : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
@@ -149,17 +214,26 @@ export function SentenceCard({
               {localEdit ? (
                 <>
                   <Check className="w-3 h-3" />
-                  <span>Done</span>
+                  <span>Done All</span>
                 </>
               ) : (
                 <>
                   <Pencil className="w-3 h-3" />
-                  <span>Correct {sentence.sentenceId}</span>
+                  <span>Edit All {sentence.sentenceId}</span>
                 </>
               )}
             </button>
           )}
-          {isEditing && canDelete && onDelete && (
+          <button
+            type="button"
+            onClick={handleDownloadSentence}
+            className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded hover:bg-slate-50 whitespace-nowrap"
+            title={`Download ${sentence.sentenceId} corrected Markdown`}
+          >
+            <Download className="w-3 h-3" />
+            <span>Download</span>
+          </button>
+          {isEditingAll && canDelete && onDelete && (
             <button
               type="button"
               onClick={onDelete}
@@ -173,100 +247,142 @@ export function SentenceCard({
       </div>
 
       {/* Morphological, Karaka & Dependency Parsing */}
-      {(isEditing ||
-        sentence.morphologicalAnalysis ||
-        sentence.karakaMapping ||
-        sentence.dependencyStructure) && (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-          <div className="bg-slate-50 border border-slate-200 rounded p-3 space-y-1">
-            <div className="font-semibold text-slate-700">Morphological Analysis</div>
-            {isEditing ? (
-              <textarea
-                rows={3}
-                value={sentence.morphologicalAnalysis || ''}
-                onChange={(e) => updateField('morphologicalAnalysis', e.target.value)}
-                placeholder="Word-by-word base form, vibhakti, lakāra..."
-                className="w-full p-2 text-xs font-sanskrit bg-white border border-slate-200 rounded focus:outline-none focus:border-blue-700"
-              />
-            ) : (
-              <p className="text-slate-700 whitespace-pre-wrap leading-relaxed font-sanskrit">
-                {sentence.morphologicalAnalysis}
-              </p>
-            )}
+      <div className="space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <div className="text-xs font-semibold text-slate-700">
+            Morphological, Kāraka &amp; Dependency Parsing
           </div>
-
-          <div className="bg-slate-50 border border-slate-200 rounded p-3 space-y-1">
-            <div className="font-semibold text-slate-700">Kāraka Mapping</div>
-            {isEditing ? (
-              <textarea
-                rows={3}
-                value={sentence.karakaMapping || ''}
-                onChange={(e) => updateField('karakaMapping', e.target.value)}
-                placeholder="कर्तृ, कर्म, करण, अधिकरण..."
-                className="w-full p-2 text-xs font-sanskrit bg-white border border-slate-200 rounded focus:outline-none focus:border-blue-700"
-              />
-            ) : (
-              <p className="text-slate-700 whitespace-pre-wrap leading-relaxed font-sanskrit">
-                {sentence.karakaMapping}
-              </p>
-            )}
-          </div>
-
-          <div className="bg-slate-50 border border-slate-200 rounded p-3 space-y-1">
-            <div className="font-semibold text-slate-700">Dependency Structure</div>
-            {isEditing ? (
-              <textarea
-                rows={3}
-                value={sentence.dependencyStructure || ''}
-                onChange={(e) => updateField('dependencyStructure', e.target.value)}
-                placeholder="Head-modifier dependencies..."
-                className="w-full p-2 text-xs font-sanskrit bg-white border border-slate-200 rounded focus:outline-none focus:border-blue-700"
-              />
-            ) : (
-              <p className="text-slate-700 whitespace-pre-wrap leading-relaxed font-sanskrit">
-                {sentence.dependencyStructure}
-              </p>
-            )}
-          </div>
+          {!isEditingAll && (
+            <button
+              type="button"
+              onClick={() => setEditParsing((v) => !v)}
+              className={`inline-flex items-center gap-1 px-2 py-1 text-xs font-medium rounded border transition-colors whitespace-nowrap ${
+                editParsing
+                  ? 'bg-blue-800 text-white border-blue-800'
+                  : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              {editParsing ? <Check className="w-3 h-3" /> : <Pencil className="w-3 h-3" />}
+              <span>{editParsing ? 'Done' : 'Edit Parsing'}</span>
+            </button>
+          )}
         </div>
-      )}
+
+        {(isEditingParsing ||
+          sentence.morphologicalAnalysis ||
+          sentence.karakaMapping ||
+          sentence.dependencyStructure) ? (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+            <div className="bg-slate-50 border border-slate-200 rounded p-3 space-y-1">
+              <div className="font-semibold text-slate-700">Morphological Analysis</div>
+              {isEditingParsing ? (
+                <textarea
+                  rows={3}
+                  value={sentence.morphologicalAnalysis || ''}
+                  onChange={(e) => updateField('morphologicalAnalysis', e.target.value)}
+                  placeholder="Word-by-word base form, vibhakti, lakāra..."
+                  className="w-full p-2 text-xs font-sanskrit bg-white border border-slate-200 rounded focus:outline-none focus:border-blue-700"
+                />
+              ) : (
+                <p className="text-slate-700 whitespace-pre-wrap leading-relaxed font-sanskrit">
+                  {sentence.morphologicalAnalysis || '—'}
+                </p>
+              )}
+            </div>
+
+            <div className="bg-slate-50 border border-slate-200 rounded p-3 space-y-1">
+              <div className="font-semibold text-slate-700">Kāraka Mapping</div>
+              {isEditingParsing ? (
+                <textarea
+                  rows={3}
+                  value={sentence.karakaMapping || ''}
+                  onChange={(e) => updateField('karakaMapping', e.target.value)}
+                  placeholder="कर्तृ, कर्म, करण, अधिकरण..."
+                  className="w-full p-2 text-xs font-sanskrit bg-white border border-slate-200 rounded focus:outline-none focus:border-blue-700"
+                />
+              ) : (
+                <p className="text-slate-700 whitespace-pre-wrap leading-relaxed font-sanskrit">
+                  {sentence.karakaMapping || '—'}
+                </p>
+              )}
+            </div>
+
+            <div className="bg-slate-50 border border-slate-200 rounded p-3 space-y-1">
+              <div className="font-semibold text-slate-700">Dependency Structure</div>
+              {isEditingParsing ? (
+                <textarea
+                  rows={3}
+                  value={sentence.dependencyStructure || ''}
+                  onChange={(e) => updateField('dependencyStructure', e.target.value)}
+                  placeholder="Head-modifier dependencies..."
+                  className="w-full p-2 text-xs font-sanskrit bg-white border border-slate-200 rounded focus:outline-none focus:border-blue-700"
+                />
+              ) : (
+                <p className="text-slate-700 whitespace-pre-wrap leading-relaxed font-sanskrit">
+                  {sentence.dependencyStructure || '—'}
+                </p>
+              )}
+            </div>
+          </div>
+        ) : (
+          <p className="text-xs text-slate-400">
+            No parsing breakdown generated. Click &ldquo;Edit Parsing&rdquo; to add details.
+          </p>
+        )}
+      </div>
 
       {/* Word Constituents (sb_words / Pada ()) */}
-      {(isEditing || sentence.sbWords.length > 0) && (
-        <div className="space-y-2">
-          <div className="flex items-center justify-between">
-            <div className="text-xs font-semibold text-slate-700">
-              Pada Level Constituents (P = ( ) · निष्ठ-प्रकारता / निष्ठ-विशेष्यता)
-            </div>
-            {isEditing && (
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="text-xs font-semibold text-slate-700">
+            Pada Level Constituents (P = ( ) · निष्ठ-प्रकारता / निष्ठ-विशेष्यता)
+          </div>
+          <div className="flex items-center gap-2">
+            {isEditingWords && (
               <button
                 type="button"
                 onClick={addWord}
-                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-blue-800 bg-white border border-slate-200 rounded hover:bg-slate-50"
+                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-blue-800 bg-white border border-slate-200 rounded hover:bg-slate-50 whitespace-nowrap"
               >
                 <Plus className="w-3 h-3" />
                 <span>Add Word</span>
               </button>
             )}
+            {!isEditingAll && (
+              <button
+                type="button"
+                onClick={() => setEditWords((v) => !v)}
+                className={`inline-flex items-center gap-1 px-2 py-1 text-xs font-medium rounded border transition-colors whitespace-nowrap ${
+                  editWords
+                    ? 'bg-blue-800 text-white border-blue-800'
+                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                }`}
+              >
+                {editWords ? <Check className="w-3 h-3" /> : <Pencil className="w-3 h-3" />}
+                <span>{editWords ? 'Done' : 'Edit Words'}</span>
+              </button>
+            )}
           </div>
+        </div>
 
+        {(isEditingWords || sentence.sbWords.length > 0) && (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="border-b border-slate-200 text-slate-500 font-medium">
                   <th className="py-2 pr-3 whitespace-nowrap">ID</th>
                   <th className="py-2 pr-3 whitespace-nowrap">Constituents (R + T)</th>
-                  {isEditing && <th className="py-2 pr-3 whitespace-nowrap">Role</th>}
+                  {isEditingWords && <th className="py-2 pr-3 whitespace-nowrap">Role</th>}
                   <th className="py-2 pr-3">Pada Mapping (Sanskrit WM)</th>
                   <th className="py-2">English Meaning</th>
-                  {isEditing && <th className="py-2 pl-2" />}
+                  {isEditingWords && <th className="py-2 pl-2" />}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {sentence.sbWords.map((word, wIdx) => (
                   <tr key={`${sentence.sentenceId}-${wIdx}`} className="align-top">
                     <td className="py-2 pr-3 font-mono-notation text-slate-500 tabular-nums whitespace-nowrap">
-                      {isEditing ? (
+                      {isEditingWords ? (
                         <input
                           type="text"
                           value={word.wordId}
@@ -278,7 +394,7 @@ export function SentenceCard({
                       )}
                     </td>
                     <td className="py-2 pr-3 font-sanskrit font-medium text-slate-900">
-                      {isEditing ? (
+                      {isEditingWords ? (
                         <input
                           type="text"
                           value={word.constituents}
@@ -298,7 +414,7 @@ export function SentenceCard({
                         </div>
                       )}
                     </td>
-                    {isEditing && (
+                    {isEditingWords && (
                       <td className="py-2 pr-3">
                         <input
                           type="text"
@@ -312,7 +428,7 @@ export function SentenceCard({
                       </td>
                     )}
                     <td className="py-2 pr-3 font-mono-notation text-slate-800 leading-relaxed">
-                      {isEditing ? (
+                      {isEditingWords ? (
                         <textarea
                           rows={2}
                           value={word.sanskritMeaning}
@@ -326,7 +442,7 @@ export function SentenceCard({
                       )}
                     </td>
                     <td className="py-2 text-slate-600 leading-relaxed">
-                      {isEditing ? (
+                      {isEditingWords ? (
                         <textarea
                           rows={2}
                           value={word.englishMeaning}
@@ -339,7 +455,7 @@ export function SentenceCard({
                         word.englishMeaning
                       )}
                     </td>
-                    {isEditing && (
+                    {isEditingWords && (
                       <td className="py-2 pl-2">
                         <button
                           type="button"
@@ -356,74 +472,96 @@ export function SentenceCard({
               </tbody>
             </table>
           </div>
-        </div>
-      )}
+        )}
+      </div>
 
-      {/* Sentence-Level Mapping (Vākya {} / sb_sentence) */}
-      {isEditing ? (
-        <div className="space-y-3 pt-2 border-t border-slate-200">
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
-              Vākya {'{}'} sb_sentence (मुख्य-विशेष्यता)
-            </label>
-            <textarea
-              rows={3}
-              value={sentence.sbSentence}
-              onChange={(e) => updateField('sbSentence', e.target.value)}
-              className="w-full p-2.5 text-xs font-mono-notation bg-slate-50 border border-slate-200 rounded focus:outline-none focus:border-blue-700"
-            />
+      {/* Sentence-Level Mapping (Vākya {} / sb_sentence) & Explanation */}
+      <div className="space-y-3 pt-2 border-t border-slate-100">
+        <div className="flex items-center justify-between gap-2">
+          <div className="text-xs font-semibold text-slate-700">
+            Vākya {'{}'} · sb_sentence &amp; Explanation
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          {!isEditingAll && (
+            <button
+              type="button"
+              onClick={() => setEditSentenceSb((v) => !v)}
+              className={`inline-flex items-center gap-1 px-2 py-1 text-xs font-medium rounded border transition-colors whitespace-nowrap ${
+                editSentenceSb
+                  ? 'bg-blue-800 text-white border-blue-800'
+                  : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              {editSentenceSb ? <Check className="w-3 h-3" /> : <Pencil className="w-3 h-3" />}
+              <span>{editSentenceSb ? 'Done' : 'Edit sb_sentence'}</span>
+            </button>
+          )}
+        </div>
+
+        {isEditingSb ? (
+          <div className="space-y-3">
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Sentence Meaning in English
+                Vākya {'{}'} sb_sentence (मुख्य-विशेष्यता)
               </label>
               <textarea
-                rows={2}
-                value={sentence.sentenceMeaningEnglish}
-                onChange={(e) => updateField('sentenceMeaningEnglish', e.target.value)}
-                className="w-full p-2 text-xs bg-slate-50 border border-slate-200 rounded focus:outline-none focus:border-blue-700"
+                rows={3}
+                value={sentence.sbSentence}
+                onChange={(e) => updateField('sbSentence', e.target.value)}
+                className="w-full p-2.5 text-xs font-mono-notation bg-slate-50 border border-slate-200 rounded focus:outline-none focus:border-blue-700"
               />
             </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Structural Explanation
-              </label>
-              <textarea
-                rows={2}
-                value={sentence.explanation || ''}
-                onChange={(e) => updateField('explanation', e.target.value)}
-                className="w-full p-2 text-xs bg-slate-50 border border-slate-200 rounded focus:outline-none focus:border-blue-700"
-              />
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Sentence Meaning in English
+                </label>
+                <textarea
+                  rows={2}
+                  value={sentence.sentenceMeaningEnglish}
+                  onChange={(e) => updateField('sentenceMeaningEnglish', e.target.value)}
+                  className="w-full p-2 text-xs bg-slate-50 border border-slate-200 rounded focus:outline-none focus:border-blue-700"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Structural Explanation
+                </label>
+                <textarea
+                  rows={2}
+                  value={sentence.explanation || ''}
+                  onChange={(e) => updateField('explanation', e.target.value)}
+                  className="w-full p-2 text-xs bg-slate-50 border border-slate-200 rounded focus:outline-none focus:border-blue-700"
+                />
+              </div>
             </div>
           </div>
-        </div>
-      ) : (
-        <>
-          {sentence.sbSentence && (
-            <BracketTreeViewer
-              expression={sentence.sbSentence}
-              title={`Vākya { } · sb_sentence (${sentence.sentenceId})`}
-            />
-          )}
+        ) : (
+          <>
+            {sentence.sbSentence && (
+              <BracketTreeViewer
+                expression={sentence.sbSentence}
+                title={`Vākya { } · sb_sentence (${sentence.sentenceId})`}
+              />
+            )}
 
-          {sentence.sentenceMeaningEnglish && (
-            <p className="text-xs text-slate-600 leading-relaxed">
-              <span className="font-semibold text-slate-800">
-                Sentence meaning in English:{' '}
-              </span>
-              {sentence.sentenceMeaningEnglish}
-            </p>
-          )}
+            {sentence.sentenceMeaningEnglish && (
+              <p className="text-xs text-slate-600 leading-relaxed">
+                <span className="font-semibold text-slate-800">
+                  Sentence meaning in English:{' '}
+                </span>
+                {sentence.sentenceMeaningEnglish}
+              </p>
+            )}
 
-          {sentence.explanation && (
-            <p className="text-xs text-slate-600 leading-relaxed bg-slate-50 border border-slate-200 rounded p-3">
-              <span className="font-semibold text-slate-800">Explanation: </span>
-              {sentence.explanation}
-            </p>
-          )}
-        </>
-      )}
+            {sentence.explanation && (
+              <p className="text-xs text-slate-600 leading-relaxed bg-slate-50 border border-slate-200 rounded p-3">
+                <span className="font-semibold text-slate-800">Explanation: </span>
+                {sentence.explanation}
+              </p>
+            )}
+          </>
+        )}
+      </div>
     </article>
   );
 }

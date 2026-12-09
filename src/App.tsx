@@ -84,6 +84,11 @@ export function App() {
   const [stageFeedback, setStageFeedback] = useState<string | null>(null);
   const [isGitHubModalOpen, setIsGitHubModalOpen] = useState(false);
   const [showHowToUse, setShowHowToUse] = useState(true);
+  const [tunedOutputOverride, setTunedOutputOverride] = useState('');
+  const [showTunedInput, setShowTunedInput] = useState(false);
+  const [showTunedStage, setShowTunedStage] = useState(false);
+  const [editStage1, setEditStage1] = useState(false);
+  const [editRawOutput, setEditRawOutput] = useState(false);
 
   useEffect(() => {
     try {
@@ -147,6 +152,7 @@ export function App() {
     setIsLoading(true);
     setError(null);
     setShowRawOutput(false);
+    setShowTunedStage(false);
     setGlobalEditMode(false);
     setEditDiscourseSection(false);
     setStageFeedback(null);
@@ -159,6 +165,7 @@ export function App() {
           sanskritInput,
           systemPrompt,
           fewShotExample,
+          tunedOutputOverride: tunedOutputOverride.trim() || undefined,
           preferredView,
           modelMode,
           notationStyle,
@@ -242,6 +249,18 @@ export function App() {
     setStageFeedback('Staged for GitHub corpus commit.');
   };
 
+  const triggerFileDownload = (content: string, filename: string, mimeType: string) => {
+    const blob = new Blob([content], { type: mimeType });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
   const handleExportMarkdown = () => {
     if (!result) return;
     const lines: string[] = [
@@ -253,12 +272,24 @@ export function App() {
       result.correction?.isEdited
         ? `Corrected By: ${result.correction.correctedBy} (${result.correction.correctedAt || ''})`
         : 'Status: Generated',
+      correctionNotes.trim() || result.correction?.correctionNotes
+        ? `Correction Notes: ${correctionNotes.trim() || result.correction?.correctionNotes}`
+        : '',
       '',
       '## Input Discourse',
       result.inputText,
       '',
-      '## Section I: Sentence Level (Vākya {} · मुख्य-विशेष्यता)',
-    ];
+    ].filter((l, i, arr) => !(l === '' && arr[i - 1] === ''));
+
+    if (result.tunedStageOutput) {
+      lines.push(
+        '## Stage 1: Fine-Tuned Model Baseline Output',
+        result.tunedStageOutput,
+        ''
+      );
+    }
+
+    lines.push('## Section I: Sentence Level (Vākya {} · मुख्य-विशेष्यता)');
 
     for (const s of result.sentences) {
       lines.push(`### ${s.sentenceId}: ${s.sanskritText}`);
@@ -277,7 +308,7 @@ export function App() {
       lines.push('Constituents (Pada () · sb_words):');
       for (const w of s.sbWords) {
         lines.push(
-          `- ${w.wordId}: ${w.constituents} | ${w.sanskritMeaning} | ${w.englishMeaning}`
+          `- ${w.wordId}: ${w.constituents}${w.grammaticalRole ? ` [${w.grammaticalRole}]` : ''} | ${w.sanskritMeaning} | ${w.englishMeaning}`
         );
       }
       lines.push('');
@@ -287,6 +318,19 @@ export function App() {
       }
       if (s.explanation) {
         lines.push(`Explanation: ${s.explanation}`);
+      }
+      lines.push('');
+    }
+
+    if (result.transitions.length > 0) {
+      lines.push('## Inter-Sentence Discourse Links');
+      for (const t of result.transitions) {
+        lines.push(
+          `- ${t.fromSentence} -> ${t.toSentence}: ${t.relationNameSanskrit} (${t.relationNameEnglish}, ${t.appliedView} view)${t.coreferenceResolution ? ` | Co-ref: ${t.coreferenceResolution}` : ''}`
+        );
+        if (t.explanation) {
+          lines.push(`  ${t.explanation}`);
+        }
       }
       lines.push('');
     }
@@ -304,13 +348,23 @@ export function App() {
       lines.push(`Discourse Explanation: ${result.discourseExplanation}`);
     }
 
-    const blob = new Blob([lines.join('\n')], { type: 'text/markdown;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'shabdabodha-discourse.md';
-    a.click();
-    URL.revokeObjectURL(url);
+    const suffix = result.correction?.isEdited ? '-corrected' : '';
+    triggerFileDownload(
+      lines.join('\n'),
+      `shabdabodha-discourse${suffix}.md`,
+      'text/markdown;charset=utf-8'
+    );
+  };
+
+  const handleExportJson = () => {
+    if (!result) return;
+    const record = buildStagedRecord(result);
+    const suffix = result.correction?.isEdited ? '-corrected' : '';
+    triggerFileDownload(
+      JSON.stringify(record, null, 2),
+      `shabdabodha-discourse${suffix}.json`,
+      'application/json;charset=utf-8'
+    );
   };
 
   const loadPreset = (sentences: string) => {
@@ -603,7 +657,7 @@ export function App() {
                         {capabilities?.hasTunedModelConfig
                           ? capabilities.hasVertexAuth && capabilities.hasProjectId
                             ? `Tuned endpoint: ${capabilities.tunedModelLabel}`
-                            : `Endpoint ${capabilities.tunedModelLabel} (needs project/auth in Secrets)`
+                            : `Endpoint ${capabilities.tunedModelLabel} (needs GCP project + OAuth2 JSON, or paste tuned output)`
                           : 'Using Gemini 4 Hydrogen'}
                       </span>
                     </div>
@@ -629,6 +683,40 @@ export function App() {
                         </button>
                       ))}
                     </div>
+                  </div>
+
+                  {/* Optional Stage-1 Fine-Tuned Model Output Override */}
+                  <div className="pt-2 border-t border-slate-100">
+                    <button
+                      type="button"
+                      onClick={() => setShowTunedInput((v) => !v)}
+                      className="w-full flex items-center justify-between gap-2 text-xs font-medium text-slate-700 hover:text-slate-900"
+                    >
+                      <span>
+                        Fine-Tuned Model Output (Optional Stage 1 Input)
+                      </span>
+                      {showTunedInput ? (
+                        <ChevronUp className="w-3.5 h-3.5 text-slate-500" />
+                      ) : (
+                        <ChevronDown className="w-3.5 h-3.5 text-slate-500" />
+                      )}
+                    </button>
+                    {showTunedInput && (
+                      <div className="mt-2 space-y-1.5">
+                        <p className="text-[11px] text-slate-500 leading-relaxed">
+                          Paste raw sentence-level output from your tuned Gemini/Vertex model to
+                          strictly preserve its parses and modify them per the prompt into{' '}
+                          <span className="font-mono-notation">sb_discourse</span>.
+                        </p>
+                        <textarea
+                          rows={4}
+                          value={tunedOutputOverride}
+                          onChange={(e) => setTunedOutputOverride(e.target.value)}
+                          placeholder="Paste S1/W1/WM1/Verbal cognition output from your tuned model (leave blank to auto-run Stage 1 -> Stage 2)..."
+                          className="w-full px-3 py-2 text-xs font-mono-notation bg-slate-50 border border-slate-200 rounded-md focus:outline-none focus:border-blue-700"
+                        />
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -957,6 +1045,26 @@ export function App() {
 
                         <button
                           type="button"
+                          onClick={handleExportMarkdown}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50 whitespace-nowrap"
+                          title="Download full analysis (including your edits) as Markdown"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>{result.correction?.isEdited ? 'Download Corrected MD' : 'Download MD'}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={handleExportJson}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50 whitespace-nowrap"
+                          title="Download structured corpus record (including your edits) as JSON"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>{result.correction?.isEdited ? 'Download Corrected JSON' : 'Download JSON'}</span>
+                        </button>
+
+                        <button
+                          type="button"
                           onClick={handleStageCurrentRecord}
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-blue-900 bg-blue-50 border border-blue-200 rounded-md hover:bg-blue-100 whitespace-nowrap"
                         >
@@ -1021,11 +1129,15 @@ export function App() {
                           Unified Discourse Śābdabodha (sb_discourse)
                         </h2>
                       </div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         {!globalEditMode && (
                           <button
                             type="button"
-                            onClick={() => setEditDiscourseSection((v) => !v)}
+                            onClick={() => {
+                              setShowTunedStage(false);
+                              setShowRawOutput(false);
+                              setEditDiscourseSection((v) => !v);
+                            }}
                             className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-md border whitespace-nowrap ${
                               editDiscourseSection
                                 ? 'bg-blue-800 text-white border-blue-800'
@@ -1045,10 +1157,31 @@ export function App() {
                             )}
                           </button>
                         )}
+                        {result.tunedStageOutput && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowTunedStage((v) => !v);
+                              setShowRawOutput(false);
+                              setEditDiscourseSection(false);
+                            }}
+                            className={`px-3 py-1.5 text-xs font-medium rounded-md border transition-colors whitespace-nowrap ${
+                              showTunedStage
+                                ? 'bg-blue-800 text-white border-blue-800'
+                                : 'text-slate-700 bg-white border-slate-200 hover:bg-slate-50'
+                            }`}
+                          >
+                            {showTunedStage ? 'Modified Discourse' : 'Stage 1 (Tuned Output)'}
+                          </button>
+                        )}
                         {result.rawOutput && (
                           <button
                             type="button"
-                            onClick={() => setShowRawOutput((v) => !v)}
+                            onClick={() => {
+                              setShowRawOutput((v) => !v);
+                              setShowTunedStage(false);
+                              setEditDiscourseSection(false);
+                            }}
                             className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50 transition-colors whitespace-nowrap"
                           >
                             {showRawOutput ? 'Structured View' : 'Verbatim Output'}
@@ -1062,13 +1195,145 @@ export function App() {
                           <Download className="w-3.5 h-3.5" />
                           <span>Export MD</span>
                         </button>
+                        <button
+                          type="button"
+                          onClick={handleExportJson}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50 transition-colors whitespace-nowrap"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>Export JSON</span>
+                        </button>
                       </div>
                     </div>
 
-                    {showRawOutput && result.rawOutput ? (
-                      <pre className="p-4 bg-slate-50 border border-slate-200 rounded-md text-xs font-mono-notation text-slate-800 whitespace-pre-wrap leading-relaxed overflow-x-auto">
-                        {result.rawOutput}
-                      </pre>
+                    {showTunedStage && result.tunedStageOutput !== undefined ? (
+                      <div className="space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="text-xs font-semibold text-slate-700">
+                            Stage 1 — Fine-Tuned Model Output (Sentence-Level Baseline Before Prompt Modification)
+                          </div>
+                          <div className="flex items-center gap-2">
+                            {!globalEditMode && (
+                              <button
+                                type="button"
+                                onClick={() => setEditStage1((v) => !v)}
+                                className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded border whitespace-nowrap ${
+                                  editStage1
+                                    ? 'bg-blue-800 text-white border-blue-800'
+                                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                                }`}
+                              >
+                                {editStage1 ? (
+                                  <>
+                                    <Check className="w-3 h-3" />
+                                    <span>Done</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Pencil className="w-3 h-3" />
+                                    <span>Edit Stage 1</span>
+                                  </>
+                                )}
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                triggerFileDownload(
+                                  result.tunedStageOutput || '',
+                                  'shabdabodha-stage1-tuned.txt',
+                                  'text/plain;charset=utf-8'
+                                )
+                              }
+                              className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded hover:bg-slate-50 whitespace-nowrap"
+                            >
+                              <Download className="w-3 h-3" />
+                              <span>Download TXT</span>
+                            </button>
+                          </div>
+                        </div>
+                        {globalEditMode || editStage1 ? (
+                          <textarea
+                            rows={10}
+                            value={result.tunedStageOutput || ''}
+                            onChange={(e) =>
+                              updateResult((prev) => ({
+                                ...prev,
+                                tunedStageOutput: e.target.value,
+                              }))
+                            }
+                            className="w-full p-3 font-mono-notation text-xs bg-slate-50 border border-slate-200 rounded-md focus:outline-none focus:border-blue-700"
+                          />
+                        ) : (
+                          <pre className="p-4 bg-slate-50 border border-slate-200 rounded-md text-xs font-mono-notation text-slate-800 whitespace-pre-wrap leading-relaxed overflow-x-auto">
+                            {result.tunedStageOutput}
+                          </pre>
+                        )}
+                      </div>
+                    ) : showRawOutput && result.rawOutput !== undefined ? (
+                      <div className="space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="text-xs font-semibold text-slate-700">
+                            Verbatim Model Output
+                          </div>
+                          <div className="flex items-center gap-2">
+                            {!globalEditMode && (
+                              <button
+                                type="button"
+                                onClick={() => setEditRawOutput((v) => !v)}
+                                className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded border whitespace-nowrap ${
+                                  editRawOutput
+                                    ? 'bg-blue-800 text-white border-blue-800'
+                                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                                }`}
+                              >
+                                {editRawOutput ? (
+                                  <>
+                                    <Check className="w-3 h-3" />
+                                    <span>Done</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Pencil className="w-3 h-3" />
+                                    <span>Edit Verbatim</span>
+                                  </>
+                                )}
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                triggerFileDownload(
+                                  result.rawOutput || '',
+                                  'shabdabodha-verbatim.txt',
+                                  'text/plain;charset=utf-8'
+                                )
+                              }
+                              className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded hover:bg-slate-50 whitespace-nowrap"
+                            >
+                              <Download className="w-3 h-3" />
+                              <span>Download TXT</span>
+                            </button>
+                          </div>
+                        </div>
+                        {globalEditMode || editRawOutput ? (
+                          <textarea
+                            rows={10}
+                            value={result.rawOutput || ''}
+                            onChange={(e) =>
+                              updateResult((prev) => ({
+                                ...prev,
+                                rawOutput: e.target.value,
+                              }))
+                            }
+                            className="w-full p-3 font-mono-notation text-xs bg-slate-50 border border-slate-200 rounded-md focus:outline-none focus:border-blue-700"
+                          />
+                        ) : (
+                          <pre className="p-4 bg-slate-50 border border-slate-200 rounded-md text-xs font-mono-notation text-slate-800 whitespace-pre-wrap leading-relaxed overflow-x-auto">
+                            {result.rawOutput}
+                          </pre>
+                        )}
+                      </div>
                     ) : globalEditMode || editDiscourseSection ? (
                       <div className="space-y-4 text-xs">
                         <div>
@@ -1216,11 +1481,19 @@ export function App() {
                   <DiscourseFlowDiagram
                     sentences={result.sentences}
                     transitions={result.transitions}
+                    sbDiscourse={result.sbDiscourse}
                     discourseHead={result.discourseHead}
                     superDiscourseHead={result.superDiscourseHead}
                     discourseSummaryEnglish={result.discourseSummaryEnglish}
                     editMode={globalEditMode || editDiscourseSection}
                     onUpdateTransitions={handleTransitionsChange}
+                    onUpdateDiscourse={(patch) =>
+                      updateResult((prev) => ({
+                        ...prev,
+                        ...patch,
+                      }))
+                    }
+                    onUpdateSentence={handleSentenceChange}
                   />
 
                   {/* Sentence-level & Word-level Breakdown */}
@@ -1233,16 +1506,14 @@ export function App() {
                         <span className="text-xs text-slate-500 tabular-nums">
                           {result.sentences.length} sentences analyzed
                         </span>
-                        {globalEditMode && (
-                          <button
-                            type="button"
-                            onClick={handleAddSentence}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-blue-800 bg-white border border-slate-200 rounded hover:bg-slate-50"
-                          >
-                            <Plus className="w-3 h-3" />
-                            <span>Add Sentence</span>
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          onClick={handleAddSentence}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-blue-800 bg-white border border-slate-200 rounded hover:bg-slate-50 whitespace-nowrap"
+                        >
+                          <Plus className="w-3 h-3" />
+                          <span>Add Sentence</span>
+                        </button>
                       </div>
                     </div>
 

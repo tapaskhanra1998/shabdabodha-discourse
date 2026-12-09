@@ -1,7 +1,9 @@
-import { useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import {
   ArrowRight,
+  Download,
   GitFork,
+  ImageDown,
   ListTree,
   Pencil,
   Plus,
@@ -12,29 +14,47 @@ import type {
   SentenceShabdabodha,
   WordConstituent,
 } from '../types/shabdabodha';
+import {
+  buildHierarchicalGraphSvg,
+  downloadHierarchicalGraphPng,
+  downloadHierarchicalGraphSvg,
+} from '../utils/graphSvgExporter';
 
 interface DiscourseFlowDiagramProps {
   sentences: SentenceShabdabodha[];
   transitions: DiscourseTransition[];
+  sbDiscourse?: string;
   discourseHead: string;
   superDiscourseHead?: string;
   discourseSummaryEnglish?: string;
   editMode?: boolean;
   onUpdateTransitions?: (next: DiscourseTransition[]) => void;
+  onUpdateDiscourse?: (patch: {
+    sbDiscourse?: string;
+    discourseHead?: string;
+    superDiscourseHead?: string;
+    discourseSummaryEnglish?: string;
+  }) => void;
+  onUpdateSentence?: (idx: number, updated: SentenceShabdabodha) => void;
 }
 
-type GraphViewTab = 'hierarchy' | 'sequential' | 'edit';
+type GraphViewTab = 'hierarchy' | 'svg-preview' | 'sequential' | 'edit';
 
 export function DiscourseFlowDiagram({
   sentences,
   transitions,
+  sbDiscourse = '',
   discourseHead,
   superDiscourseHead,
   discourseSummaryEnglish,
   editMode = false,
   onUpdateTransitions,
+  onUpdateDiscourse,
+  onUpdateSentence,
 }: DiscourseFlowDiagramProps) {
   const [selectedTab, setSelectedTab] = useState<GraphViewTab>('hierarchy');
+  const [isExportingPng, setIsExportingPng] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
   const [inspectedNode, setInspectedNode] = useState<{
     kind: 'mahavakya' | 'vakya' | 'pada' | 'relation';
     title: string;
@@ -43,9 +63,52 @@ export function DiscourseFlowDiagram({
     subtext?: string;
   } | null>(null);
 
+  const exportInput = useMemo(
+    () => ({
+      sentences,
+      transitions,
+      sbDiscourse,
+      discourseHead,
+      superDiscourseHead,
+      discourseSummaryEnglish,
+    }),
+    [
+      sentences,
+      transitions,
+      sbDiscourse,
+      discourseHead,
+      superDiscourseHead,
+      discourseSummaryEnglish,
+    ]
+  );
+
+  const svgMarkup = useMemo(() => {
+    if (sentences.length === 0) return '';
+    return buildHierarchicalGraphSvg(exportInput);
+  }, [exportInput, sentences.length]);
+
   if (sentences.length === 0 && !editMode) return null;
 
-  const activeTab: GraphViewTab = editMode ? 'edit' : selectedTab;
+  const activeTab: GraphViewTab = selectedTab;
+
+  const handleDownloadSvg = () => {
+    setExportError(null);
+    downloadHierarchicalGraphSvg(exportInput);
+  };
+
+  const handleDownloadPng = async () => {
+    setExportError(null);
+    setIsExportingPng(true);
+    try {
+      await downloadHierarchicalGraphPng(exportInput);
+    } catch (err: unknown) {
+      setExportError(
+        err instanceof Error ? err.message : 'Unable to export PNG diagram.'
+      );
+    } finally {
+      setIsExportingPng(false);
+    }
+  };
 
   const updateTransition = (idx: number, patch: Partial<DiscourseTransition>) => {
     if (!onUpdateTransitions) return;
@@ -93,7 +156,7 @@ export function DiscourseFlowDiagram({
       <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200">
         <div>
           <h3 className="text-sm font-semibold text-slate-900">
-            Hierarchical Discourse Graph &amp; Relations
+            Hierarchical Śābdabodha Graph &amp; Links
           </h3>
           <p className="text-xs text-slate-500 mt-0.5">
             Mahāvākya (<span className="font-mono-notation">[]</span> · प्र-मुख्य-विशेष्यता)
@@ -102,47 +165,81 @@ export function DiscourseFlowDiagram({
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          {!editMode && (
-            <div className="inline-flex items-center p-0.5 bg-slate-100 rounded-md text-xs">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex items-center p-0.5 bg-slate-100 rounded-md text-xs">
+            <button
+              type="button"
+              onClick={() => setSelectedTab('hierarchy')}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 font-medium rounded transition-colors whitespace-nowrap shrink-0 ${
+                activeTab === 'hierarchy'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <GitFork className="w-3.5 h-3.5" />
+              <span>Hierarchical Graph</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setSelectedTab('svg-preview')}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 font-medium rounded transition-colors whitespace-nowrap shrink-0 ${
+                activeTab === 'svg-preview'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <ImageDown className="w-3.5 h-3.5" />
+              <span>Diagram Sheet</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setSelectedTab('sequential')}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 font-medium rounded transition-colors whitespace-nowrap shrink-0 ${
+                activeTab === 'sequential'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <ListTree className="w-3.5 h-3.5" />
+              <span>Sequential Flow</span>
+            </button>
+            {(onUpdateTransitions || onUpdateDiscourse || onUpdateSentence) && (
               <button
                 type="button"
-                onClick={() => setSelectedTab('hierarchy')}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 font-medium rounded transition-colors whitespace-nowrap ${
-                  activeTab === 'hierarchy'
+                onClick={() => setSelectedTab('edit')}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 font-medium rounded transition-colors whitespace-nowrap shrink-0 ${
+                  activeTab === 'edit'
                     ? 'bg-white text-slate-900 shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                <GitFork className="w-3.5 h-3.5" />
-                <span>Hierarchical Graph</span>
+                <Pencil className="w-3.5 h-3.5" />
+                <span>Edit Graph &amp; Links</span>
+              </button>
+            )}
+          </div>
+
+          {sentences.length > 0 && (
+            <div className="inline-flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={handleDownloadSvg}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-blue-900 bg-blue-50 border border-blue-200 rounded-md hover:bg-blue-100 transition-colors whitespace-nowrap shrink-0"
+                title="Download scalable vector graph with full Śābdabodha and links"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Download SVG</span>
               </button>
               <button
                 type="button"
-                onClick={() => setSelectedTab('sequential')}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 font-medium rounded transition-colors whitespace-nowrap ${
-                  activeTab === 'sequential'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
+                onClick={handleDownloadPng}
+                disabled={isExportingPng}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-800 bg-white border border-slate-200 rounded-md hover:bg-slate-50 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0"
+                title="Download high-resolution PNG image of the hierarchical graph"
               >
-                <ListTree className="w-3.5 h-3.5" />
-                <span>Sequential Flow</span>
+                <ImageDown className="w-3.5 h-3.5" />
+                <span>{isExportingPng ? 'Exporting...' : 'Download PNG'}</span>
               </button>
-              {onUpdateTransitions && (
-                <button
-                  type="button"
-                  onClick={() => setSelectedTab('edit')}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 font-medium rounded transition-colors whitespace-nowrap ${
-                    activeTab === 'edit'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <Pencil className="w-3.5 h-3.5" />
-                  <span>Edit Relations</span>
-                </button>
-              )}
             </div>
           )}
 
@@ -150,24 +247,30 @@ export function DiscourseFlowDiagram({
             <button
               type="button"
               onClick={addTransition}
-              className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-blue-800 bg-white border border-slate-200 rounded hover:bg-slate-50"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-blue-800 bg-white border border-slate-200 rounded hover:bg-slate-50 whitespace-nowrap shrink-0"
             >
               <Plus className="w-3 h-3" />
-              <span>Add Relation</span>
+              <span>Add Link</span>
             </button>
           )}
         </div>
       </div>
 
-      {/* VIEW 1: HIERARCHICAL TREE GRAPH */}
+      {exportError && (
+        <div className="p-3 bg-red-50 border border-red-200 rounded text-xs text-red-800">
+          {exportError}
+        </div>
+      )}
+
+      {/* VIEW 1: INTERACTIVE HIERARCHICAL TREE GRAPH WITH FULL SHABDABODHA WRITING */}
       {activeTab === 'hierarchy' && (
         <div className="space-y-4">
           {/* Level 0 (Optional Super-Discourse) + Level 3: Mahavakya Root Node */}
           <div className="flex flex-col items-center">
             {superDiscourseHead && (
               <>
-                <div className="px-4 py-2 bg-slate-900 text-white rounded-md text-center max-w-md">
-                  <div className="text-[10px] font-mono-notation text-slate-300 uppercase tracking-wider">
+                <div className="px-4 py-2 bg-slate-900 text-white rounded-md text-center max-w-lg">
+                  <div className="text-[10px] font-mono-notation text-slate-300">
                     Super-Discourse Connector · प्र-प्र-मुख्य-विशेष्यता
                   </div>
                   <div className="font-sanskrit text-xs font-medium mt-0.5">
@@ -175,7 +278,11 @@ export function DiscourseFlowDiagram({
                   </div>
                 </div>
                 <svg className="w-6 h-5 text-slate-400" viewBox="0 0 24 20" fill="none">
-                  <path d="M12 0v18m0 0l-4-4m4 4l4-4" stroke="currentColor" strokeWidth="1.5" />
+                  <path
+                    d="M12 0v18m0 0l-4-4m4 4l4-4"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                  />
                 </svg>
               </>
             )}
@@ -188,12 +295,13 @@ export function DiscourseFlowDiagram({
                   title: 'Mahāvākya Ultimate Head [MV]',
                   tag: 'प्र-मुख्य-विशेष्यता',
                   detail:
+                    sbDiscourse ||
                     discourseHead ||
                     'Unified discourse semantic head connecting all sentence मुख्य-विशेष्यता heads.',
                   subtext: discourseSummaryEnglish,
                 })
               }
-              className="w-full max-w-2xl text-left p-4 bg-blue-50/70 border border-blue-300 rounded-lg hover:border-blue-600 transition-colors"
+              className="w-full text-left p-4 bg-blue-50/70 border border-blue-300 rounded-lg hover:border-blue-600 transition-colors space-y-2.5"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-mono-notation text-[11px] font-semibold text-blue-900">
@@ -203,20 +311,28 @@ export function DiscourseFlowDiagram({
                   Connects {sentences.length} मुख्य-विशेष्यता heads
                 </span>
               </div>
-              <div className="font-sanskrit text-base font-semibold text-slate-900 mt-1">
+              <div className="font-sanskrit text-base font-semibold text-slate-900">
                 {discourseHead || 'प्र-मुख्य-विशेष्यता'}
               </div>
               {discourseSummaryEnglish && (
-                <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                <p className="text-xs text-slate-600 leading-relaxed">
                   {discourseSummaryEnglish}
                 </p>
+              )}
+              {sbDiscourse && (
+                <div className="p-2.5 bg-white border border-blue-200 rounded text-[11.5px] font-mono-notation text-slate-900 leading-relaxed break-words">
+                  <div className="text-[10px] font-semibold text-blue-800 mb-1">
+                    Unified Discourse Śābdabodha (sb_discourse)
+                  </div>
+                  {sbDiscourse}
+                </div>
               )}
             </button>
           </div>
 
           {/* SVG Hierarchical Branch Connectors from Root to Vakyas */}
           {sentences.length > 1 && (
-            <div className="hidden md:block px-12" aria-hidden="true">
+            <div className="hidden lg:block px-10" aria-hidden="true">
               <svg
                 viewBox="0 0 600 36"
                 preserveAspectRatio="none"
@@ -235,7 +351,14 @@ export function DiscourseFlowDiagram({
                   const x = Math.round(((i + 0.5) / sentences.length) * 600);
                   return (
                     <g key={`branch-${i}`}>
-                      <line x1={x} y1="14" x2={x} y2="33" stroke="currentColor" strokeWidth="2" />
+                      <line
+                        x1={x}
+                        y1="14"
+                        x2={x}
+                        y2="33"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                      />
                       <polygon points={`${x - 4},29 ${x + 4},29 ${x},36`} fill="#1e40af" />
                     </g>
                   );
@@ -244,181 +367,202 @@ export function DiscourseFlowDiagram({
             </div>
           )}
 
-          {/* Inter-Sentence Relation Strip (S1 -> S2 -> S3) */}
-          {transitions.length > 0 && (
-            <div className="bg-slate-50 border border-slate-200 rounded-md p-3 space-y-2">
-              <div className="text-[11px] font-semibold text-slate-600 uppercase tracking-wide">
-                Discourse Relation Links Across Vākya {'{}'} Units
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                {transitions.map((t, idx) => (
-                  <button
-                    key={`rel-chip-${idx}`}
-                    type="button"
-                    onClick={() =>
-                      setInspectedNode({
-                        kind: 'relation',
-                        title: `Relation: ${t.fromSentence} → ${t.toSentence}`,
-                        tag: `${t.relationNameSanskrit} (${t.appliedView} View)`,
-                        detail: t.coreferenceResolution
-                          ? `Co-reference Replacement: ${t.coreferenceResolution}`
-                          : t.relationNameEnglish,
-                        subtext: t.explanation,
-                      })
-                    }
-                    className="inline-flex items-center gap-2 px-3 py-1.5 bg-white border border-slate-200 hover:border-blue-600 rounded text-xs text-left transition-colors"
-                  >
-                    <span className="font-mono-notation font-semibold text-blue-800">
-                      {t.fromSentence}
-                    </span>
-                    <ArrowRight className="w-3 h-3 text-slate-400" />
-                    <span className="font-sanskrit font-semibold text-slate-900">
-                      {t.relationNameSanskrit}
-                    </span>
-                    <span className="text-slate-500">({t.appliedView})</span>
-                    <ArrowRight className="w-3 h-3 text-slate-400" />
-                    <span className="font-mono-notation font-semibold text-blue-800">
-                      {t.toSentence}
-                    </span>
-                    {t.coreferenceResolution && (
-                      <span className="font-sanskrit text-blue-900 border-l border-slate-200 pl-2">
-                        {t.coreferenceResolution}
-                      </span>
-                    )}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
+          {/* Tier 2 (Vakya {} with full sb_sentence) + Direct Inter-Sentence Links + Tier 1 (Pada ()) */}
+          <div className="overflow-x-auto pb-2">
+            <div className="flex flex-col lg:flex-row lg:items-start gap-3 min-w-0">
+              {sentences.map((sentence, sIdx) => {
+                const linkToNext =
+                  sIdx < sentences.length - 1
+                    ? transitions.find(
+                        (t) =>
+                          t.fromSentence === sentence.sentenceId &&
+                          t.toSentence === sentences[sIdx + 1]?.sentenceId
+                      ) || transitions[sIdx]
+                    : undefined;
 
-          {/* Tier 2 (Vakya {}) + Tier 1 (Pada ()) Columns */}
-          <div
-            className={`grid grid-cols-1 gap-4 ${
-              sentences.length === 2
-                ? 'md:grid-cols-2'
-                : sentences.length >= 3
-                  ? 'md:grid-cols-3'
-                  : 'md:grid-cols-1'
-            }`}
-          >
-            {sentences.map((sentence, sIdx) => {
-              const outgoing = transitions.find(
-                (t) => t.fromSentence === sentence.sentenceId
-              );
-              const incoming = transitions.find(
-                (t) => t.toSentence === sentence.sentenceId
-              );
+                const outgoing = transitions.filter(
+                  (t) => t.fromSentence === sentence.sentenceId
+                );
+                const incoming = transitions.filter(
+                  (t) => t.toSentence === sentence.sentenceId
+                );
 
-              return (
-                <div
-                  key={`${sentence.sentenceId}-${sIdx}`}
-                  className="border border-slate-200 rounded-lg bg-slate-50/50 p-3.5 flex flex-col gap-3"
-                >
-                  {/* Vakya {} Node */}
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setInspectedNode({
-                        kind: 'vakya',
-                        title: `Vākya ${sentence.sentenceId} { }`,
-                        tag: sentence.sentenceHead || 'मुख्य-विशेष्यता',
-                        detail: sentence.sbSentence,
-                        subtext: sentence.sentenceMeaningEnglish || sentence.explanation,
-                      })
-                    }
-                    className="w-full text-left p-3 bg-white border border-slate-300 rounded-md hover:border-blue-700 transition-colors space-y-1.5"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono-notation text-xs font-semibold text-blue-800">
-                        {sentence.sentenceId} {'{V}'}
-                      </span>
-                      <span className="font-sanskrit text-[11px] font-semibold text-slate-700 border border-slate-200 bg-slate-50 px-1.5 py-0.5 rounded">
-                        {sentence.sentenceHead || 'मुख्य-विशेष्यता'}
-                      </span>
-                    </div>
-                    <div className="font-sanskrit text-sm font-medium text-slate-900 leading-snug">
-                      {sentence.sanskritText}
-                    </div>
-                    {sentence.englishTranslation && (
-                      <div className="text-[11px] text-slate-500">
-                        {sentence.englishTranslation}
-                      </div>
-                    )}
-                    {(incoming || outgoing) && (
-                      <div className="pt-1.5 border-t border-slate-100 text-[11px] text-slate-600 space-y-0.5">
-                        {incoming && (
-                          <div>
-                            &larr; From {incoming.fromSentence}:{' '}
-                            <span className="font-sanskrit font-medium text-blue-800">
-                              {incoming.relationNameSanskrit}
-                            </span>
+                return (
+                  <Fragment key={`${sentence.sentenceId}-${sIdx}`}>
+                    <div className="flex-1 min-w-[270px] border border-slate-200 rounded-lg bg-slate-50/60 p-3.5 flex flex-col gap-3">
+                      {/* Vakya {} Node with full sb_sentence */}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setInspectedNode({
+                            kind: 'vakya',
+                            title: `Vākya ${sentence.sentenceId} { }`,
+                            tag: sentence.sentenceHead || 'मुख्य-विशेष्यता',
+                            detail: sentence.sbSentence || '(No sb_sentence generated)',
+                            subtext: sentence.sentenceMeaningEnglish || sentence.explanation,
+                          })
+                        }
+                        className="w-full text-left p-3 bg-white border border-slate-300 rounded-md hover:border-blue-700 transition-colors space-y-2"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono-notation text-xs font-semibold text-blue-800">
+                            {sentence.sentenceId} {'{V}'}
+                          </span>
+                          <span className="font-sanskrit text-[11px] font-semibold text-slate-700">
+                            {sentence.sentenceHead || 'मुख्य-विशेष्यता'}
+                          </span>
+                        </div>
+                        <div className="font-sanskrit text-sm font-semibold text-slate-900 leading-snug">
+                          {sentence.sanskritText}
+                        </div>
+                        {sentence.englishTranslation && (
+                          <div className="text-[11px] text-slate-500 leading-snug">
+                            {sentence.englishTranslation}
                           </div>
                         )}
-                        {outgoing && (
-                          <div>
-                            &rarr; To {outgoing.toSentence}:{' '}
-                            <span className="font-sanskrit font-medium text-blue-800">
-                              {outgoing.relationNameSanskrit}
-                            </span>
+
+                        {/* Sentence-level Shabdabodha writing rendered directly inside graph node */}
+                        <div className="p-2 bg-slate-50 border border-slate-200 rounded text-[11px] font-mono-notation text-slate-800 leading-relaxed break-words">
+                          <div className="text-[10px] font-semibold text-blue-800 mb-0.5">
+                            sb_sentence ({sentence.sentenceId})
+                          </div>
+                          {sentence.sbSentence || '—'}
+                        </div>
+
+                        {(incoming.length > 0 || outgoing.length > 0) && (
+                          <div className="pt-1.5 border-t border-slate-100 text-[11px] text-slate-600 space-y-0.5">
+                            {incoming.map((inc, ii) => (
+                              <div key={`inc-${ii}`}>
+                                &larr; From {inc.fromSentence}:{' '}
+                                <span className="font-sanskrit font-medium text-blue-800">
+                                  {inc.relationNameSanskrit}
+                                </span>
+                                {inc.coreferenceResolution && (
+                                  <span className="text-slate-500">
+                                    {' '}
+                                    · {inc.coreferenceResolution}
+                                  </span>
+                                )}
+                              </div>
+                            ))}
+                            {outgoing.map((out, oi) => (
+                              <div key={`out-${oi}`}>
+                                &rarr; To {out.toSentence}:{' '}
+                                <span className="font-sanskrit font-medium text-blue-800">
+                                  {out.relationNameSanskrit}
+                                </span>
+                                {out.coreferenceResolution && (
+                                  <span className="text-slate-500">
+                                    {' '}
+                                    · {out.coreferenceResolution}
+                                  </span>
+                                )}
+                              </div>
+                            ))}
                           </div>
                         )}
+                      </button>
+
+                      {/* Connector Line down to Pada () Nodes */}
+                      {sentence.sbWords.length > 0 && (
+                        <div className="flex justify-center" aria-hidden="true">
+                          <div className="w-px h-3 bg-slate-300" />
+                        </div>
+                      )}
+
+                      {/* Tier 1: Pada () Leaf Nodes with full WM Shabdabodha writing */}
+                      <div className="space-y-2">
+                        {sentence.sbWords.map((word, wIdx) => {
+                          const coref = getWordCorefMatch(word, sentence.sentenceId);
+                          return (
+                            <button
+                              key={`${sentence.sentenceId}-pada-${wIdx}`}
+                              type="button"
+                              onClick={() =>
+                                setInspectedNode({
+                                  kind: 'pada',
+                                  title: `Pada ${sentence.sentenceId}.${word.wordId} ( )`,
+                                  tag: word.grammaticalRole || 'निष्ठ-विशेष्यता',
+                                  detail: word.sanskritMeaning,
+                                  subtext: word.englishMeaning,
+                                })
+                              }
+                              className={`w-full text-left p-2.5 rounded border text-xs transition-colors space-y-1 ${
+                                coref
+                                  ? 'bg-blue-50/60 border-blue-300 hover:border-blue-600'
+                                  : 'bg-white border-slate-200 hover:border-slate-400'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-sanskrit font-semibold text-slate-900">
+                                  ({word.constituents})
+                                </span>
+                                <span className="font-mono-notation text-[10px] text-slate-500 shrink-0">
+                                  {word.wordId} · {word.grammaticalRole || 'पद'}
+                                </span>
+                              </div>
+                              {coref?.coreferenceResolution && (
+                                <div className="text-[11px] font-sanskrit font-medium text-blue-800">
+                                  Link: {coref.coreferenceResolution}
+                                </div>
+                              )}
+                              <div className="text-[11px] text-slate-700 font-mono-notation leading-relaxed break-words">
+                                {word.sanskritMeaning}
+                              </div>
+                            </button>
+                          );
+                        })}
                       </div>
-                    )}
-                  </button>
-
-                  {/* Connector Line down to Pada () Nodes */}
-                  {sentence.sbWords.length > 0 && (
-                    <div className="flex justify-center" aria-hidden="true">
-                      <div className="w-px h-3 bg-slate-300" />
                     </div>
-                  )}
 
-                  {/* Tier 1: Pada () Leaf Nodes */}
-                  <div className="space-y-2">
-                    {sentence.sbWords.map((word, wIdx) => {
-                      const coref = getWordCorefMatch(word, sentence.sentenceId);
-                      return (
+                    {/* Directed Inter-Sentence Link Bridge between Sentence Columns */}
+                    {sIdx < sentences.length - 1 && (
+                      <div className="flex lg:flex-col items-center justify-center lg:w-32 lg:pt-16 shrink-0 py-1">
                         <button
-                          key={`${sentence.sentenceId}-pada-${wIdx}`}
                           type="button"
-                          onClick={() =>
+                          onClick={() => {
+                            if (!linkToNext) return;
                             setInspectedNode({
-                              kind: 'pada',
-                              title: `Pada ${sentence.sentenceId}.${word.wordId} ( )`,
-                              tag: word.grammaticalRole || 'निष्ठ-विशेष्यता',
-                              detail: word.sanskritMeaning,
-                              subtext: word.englishMeaning,
-                            })
-                          }
-                          className={`w-full text-left p-2.5 rounded border text-xs transition-colors ${
-                            coref
-                              ? 'bg-blue-50/50 border-blue-300 hover:border-blue-600'
-                              : 'bg-white border-slate-200 hover:border-slate-400'
-                          }`}
+                              kind: 'relation',
+                              title: `Link: ${linkToNext.fromSentence} → ${linkToNext.toSentence}`,
+                              tag: `${linkToNext.relationNameSanskrit} (${linkToNext.appliedView})`,
+                              detail: linkToNext.coreferenceResolution
+                                ? `Co-reference Replacement: ${linkToNext.coreferenceResolution}`
+                                : linkToNext.relationNameEnglish,
+                              subtext: linkToNext.explanation,
+                            });
+                          }}
+                          className="w-full p-2 bg-white border border-blue-300 hover:border-blue-600 rounded-md text-center transition-colors space-y-1"
                         >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-sanskrit font-semibold text-slate-900">
-                              ({word.constituents})
-                            </span>
-                            <span className="font-mono-notation text-[10px] text-slate-500">
-                              {word.wordId} · {word.grammaticalRole || 'पद'}
-                            </span>
+                          <div className="flex items-center justify-center gap-1 text-[10px] font-mono-notation font-semibold text-blue-800">
+                            <span>{sentence.sentenceId}</span>
+                            <ArrowRight className="w-3 h-3" />
+                            <span>{sentences[sIdx + 1]?.sentenceId}</span>
                           </div>
-                          {coref && (
-                            <div className="text-[11px] font-sanskrit text-blue-800 mt-1">
-                              Co-ref: {coref.coreferenceResolution}
-                            </div>
+                          {linkToNext ? (
+                            <>
+                              <div className="font-sanskrit text-xs font-semibold text-slate-900 leading-snug">
+                                {linkToNext.relationNameSanskrit}
+                              </div>
+                              <div className="text-[10px] text-slate-500">
+                                {linkToNext.appliedView} View
+                              </div>
+                              {linkToNext.coreferenceResolution && (
+                                <div className="font-sanskrit text-[10.5px] font-medium text-blue-800 pt-1 border-t border-slate-100 break-words">
+                                  {linkToNext.coreferenceResolution}
+                                </div>
+                              )}
+                            </>
+                          ) : (
+                            <div className="text-[10px] text-slate-500">Discourse Link</div>
                           )}
-                          <div className="text-[11px] text-slate-500 truncate mt-0.5 font-mono-notation">
-                            {word.sanskritMeaning}
-                          </div>
                         </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              );
-            })}
+                      </div>
+                    )}
+                  </Fragment>
+                );
+              })}
+            </div>
           </div>
 
           {/* Click-to-Inspect Panel */}
@@ -429,7 +573,10 @@ export function DiscourseFlowDiagram({
                   <span className="font-semibold text-slate-900">
                     {inspectedNode.title}
                   </span>
-                  <span className="font-sanskrit font-medium text-blue-800 border border-blue-200 bg-white px-2 py-0.5 rounded">
+                  <span className="text-slate-400" aria-hidden="true">
+                    ·
+                  </span>
+                  <span className="font-sanskrit font-medium text-blue-800">
                     {inspectedNode.tag}
                   </span>
                 </div>
@@ -452,7 +599,28 @@ export function DiscourseFlowDiagram({
         </div>
       )}
 
-      {/* VIEW 2: SEQUENTIAL FLOW */}
+      {/* VIEW 2: FULL VECTOR DIAGRAM SHEET PREVIEW (EXACT DOWNLOADABLE GRAPH) */}
+      {activeTab === 'svg-preview' && svgMarkup && (
+        <div className="space-y-3">
+          <p className="text-xs text-slate-600">
+            Printable vector diagram presenting unified{' '}
+            <span className="font-mono-notation">sb_discourse</span>, each sentence&apos;s{' '}
+            <span className="font-mono-notation">sb_sentence</span>,{' '}
+            <span className="font-mono-notation">sb_words</span>, and directed co-reference
+            links. Use <strong>Download SVG</strong> or <strong>Download PNG</strong> above to
+            export.
+          </p>
+          <div className="border border-slate-200 rounded-lg bg-slate-50 overflow-auto max-h-[720px] p-2">
+            <img
+              src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgMarkup)}`}
+              alt="Hierarchical Śābdabodha Discourse Graph presenting each sentence's Śābdabodha and inter-sentence links"
+              className="max-w-none h-auto"
+            />
+          </div>
+        </div>
+      )}
+
+      {/* VIEW 3: SEQUENTIAL FLOW */}
       {activeTab === 'sequential' && (
         <div className="grid grid-cols-1 gap-4">
           {sentences.map((sentence, idx) => {
@@ -462,25 +630,32 @@ export function DiscourseFlowDiagram({
 
             return (
               <div key={sentence.sentenceId} className="space-y-3">
-                <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2 p-3.5 bg-slate-50 border border-slate-200 rounded-md">
-                  <div className="flex items-baseline gap-3">
-                    <span className="font-mono-notation text-xs font-semibold text-blue-800 tabular-nums shrink-0">
-                      {sentence.sentenceId}
-                    </span>
-                    <span className="font-sanskrit text-base font-medium text-slate-900">
-                      {sentence.sanskritText}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-3 text-xs text-slate-600">
-                    {sentence.sentenceHead && (
-                      <span className="font-sanskrit font-medium text-slate-800">
-                        {sentence.sentenceHead}
+                <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-md space-y-2">
+                  <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2">
+                    <div className="flex items-baseline gap-3">
+                      <span className="font-mono-notation text-xs font-semibold text-blue-800 tabular-nums shrink-0">
+                        {sentence.sentenceId}
                       </span>
-                    )}
-                    {sentence.englishTranslation && (
-                      <span>{sentence.englishTranslation}</span>
-                    )}
+                      <span className="font-sanskrit text-base font-medium text-slate-900">
+                        {sentence.sanskritText}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-3 text-xs text-slate-600">
+                      {sentence.sentenceHead && (
+                        <span className="font-sanskrit font-medium text-slate-800">
+                          {sentence.sentenceHead}
+                        </span>
+                      )}
+                      {sentence.englishTranslation && (
+                        <span>{sentence.englishTranslation}</span>
+                      )}
+                    </div>
                   </div>
+                  {sentence.sbSentence && (
+                    <div className="p-2 bg-white border border-slate-200 rounded text-[11.5px] font-mono-notation text-slate-800 break-words leading-relaxed">
+                      {sentence.sbSentence}
+                    </div>
+                  )}
                 </div>
 
                 {idx < sentences.length - 1 && transition && (
@@ -541,29 +716,133 @@ export function DiscourseFlowDiagram({
         </div>
       )}
 
-      {/* VIEW 3: EDIT RELATIONS */}
-      {activeTab === 'edit' && onUpdateTransitions && (
-        <div className="space-y-3">
-          {transitions.length === 0 && (
-            <p className="text-xs text-slate-500">
-              No transitions recorded. Click &ldquo;Add Relation&rdquo; to define a
-              discourse link between sentences.
-            </p>
+      {/* VIEW 4: EDIT GRAPH NODES & INTER-SENTENCE LINKS */}
+      {activeTab === 'edit' && (
+        <div className="space-y-5">
+          {onUpdateDiscourse && (
+            <div className="p-3.5 bg-blue-50/50 border border-blue-200 rounded-md space-y-3 text-xs">
+              <div className="font-semibold text-blue-950">
+                Mahāvākya Graph Root (प्र-मुख्य-विशेष्यता &amp; sb_discourse)
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-[11px] text-slate-600 mb-1">
+                    Mahāvākya Head (प्र-मुख्य-विशेष्यता)
+                  </label>
+                  <input
+                    type="text"
+                    value={discourseHead}
+                    onChange={(e) =>
+                      onUpdateDiscourse({ discourseHead: e.target.value })
+                    }
+                    className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded font-sanskrit"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-slate-600 mb-1">
+                    Super-Discourse Connector (प्र-प्र-मुख्य-विशेष्यता)
+                  </label>
+                  <input
+                    type="text"
+                    value={superDiscourseHead || ''}
+                    onChange={(e) =>
+                      onUpdateDiscourse({ superDiscourseHead: e.target.value })
+                    }
+                    className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded font-sanskrit"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-[11px] text-slate-600 mb-1">
+                  Unified sb_discourse Shown in Graph Root
+                </label>
+                <textarea
+                  rows={3}
+                  value={sbDiscourse}
+                  onChange={(e) =>
+                    onUpdateDiscourse({ sbDiscourse: e.target.value })
+                  }
+                  className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded font-mono-notation"
+                />
+              </div>
+            </div>
           )}
-          {transitions.map((t, idx) => (
+
+          {onUpdateSentence && sentences.length > 0 && (
+            <div className="space-y-2.5">
+              <div className="text-xs font-semibold text-slate-700">
+                Sentence Nodes in Graph (Vākya {'{}'} · sb_sentence)
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {sentences.map((s, sIdx) => (
+                  <div
+                    key={`graph-edit-s-${sIdx}`}
+                    className="p-3 bg-slate-50 border border-slate-200 rounded-md space-y-2 text-xs"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono-notation font-semibold text-blue-800">
+                        {s.sentenceId} {'{V}'}
+                      </span>
+                      <input
+                        type="text"
+                        value={s.sentenceHead || ''}
+                        onChange={(e) =>
+                          onUpdateSentence(sIdx, {
+                            ...s,
+                            sentenceHead: e.target.value,
+                          })
+                        }
+                        placeholder="मुख्य-विशेष्यता"
+                        className="w-44 px-2 py-1 bg-white border border-slate-200 rounded font-sanskrit text-[11px]"
+                      />
+                    </div>
+                    <input
+                      type="text"
+                      value={s.sanskritText}
+                      onChange={(e) =>
+                        onUpdateSentence(sIdx, { ...s, sanskritText: e.target.value })
+                      }
+                      className="w-full px-2 py-1 bg-white border border-slate-200 rounded font-sanskrit"
+                    />
+                    <textarea
+                      rows={2}
+                      value={s.sbSentence}
+                      onChange={(e) =>
+                        onUpdateSentence(sIdx, { ...s, sbSentence: e.target.value })
+                      }
+                      className="w-full px-2 py-1 bg-white border border-slate-200 rounded font-mono-notation text-[11px]"
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {onUpdateTransitions && (
+            <div className="space-y-3">
+              <div className="text-xs font-semibold text-slate-700">
+                Inter-Sentence Links
+              </div>
+              {transitions.length === 0 && (
+                <p className="text-xs text-slate-500">
+                  No links recorded. Click &ldquo;Add Link&rdquo; to define a discourse link
+                  between sentences.
+                </p>
+              )}
+              {transitions.map((t, idx) => (
             <div
               key={`edit-tr-${idx}`}
               className="p-3.5 bg-slate-50 border border-slate-200 rounded-md space-y-3 text-xs"
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="font-mono-notation font-semibold text-slate-700">
-                  Relation #{idx + 1}
+                  Link #{idx + 1}
                 </span>
                 <button
                   type="button"
                   onClick={() => removeTransition(idx)}
                   className="p-1 text-red-700 hover:bg-red-50 rounded"
-                  title="Remove relation"
+                  title="Remove link"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
@@ -668,6 +947,8 @@ export function DiscourseFlowDiagram({
               </div>
             </div>
           ))}
+            </div>
+          )}
         </div>
       )}
     </div>
